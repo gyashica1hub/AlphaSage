@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 import yfinance as yf
 from dotenv import load_dotenv
 
-from src.fetch_prices import get_historical_data, get_portfolio_with_live_prices
+from src.fetch_prices import get_historical_data, get_portfolio_value_history, get_portfolio_with_live_prices
 from src.logging_config import configure_logging
 from src.db.models import Alert, AlertDelivery, ForecastRecord, Note, PortfolioPosition, ResearchDocument, Transaction, User, Watchlist, WatchlistItem
 from src.db.sqlite import initialize_database
@@ -56,17 +56,30 @@ configure_logging()
 initialize_database()
 market_data = MarketDataService(cache=MarketCache())
 
-app = FastAPI(title="AlphaSage API", version="0.1.0")
+app = FastAPI(title="AlphaSage API", version="1.0.0")
 NSE_UNIVERSE_FILE = Path(__file__).resolve().parents[1] / "data" / "nse_equity.csv"
 NIFTY100_UNIVERSE_FILE = Path(__file__).resolve().parents[1] / "data" / "nifty100_universe.csv"
+
+_is_production = os.getenv("ENVIRONMENT", "development").lower() == "production"
+_configured_origins = [origin.strip() for origin in os.getenv("CORS_ORIGINS", "").split(",") if origin.strip()]
+_default_origins = ["http://localhost:3000", "http://127.0.0.1:3000", "http://localhost:3001", "http://127.0.0.1:3001"]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
-    allow_origin_regex=r"https?://(localhost|127\.0\.0\.1|172\.\d+\.\d+\.\d+)(:\d+)?$",
+    allow_origins=_configured_origins or _default_origins,
+    allow_origin_regex=None if _is_production else r"https?://(localhost|127\.0\.0\.1|172\.\d+\.\d+\.\d+)(:\d+)?$",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+def _cookie_options(max_age: int) -> dict:
+    raw_secure = os.getenv("COOKIE_SECURE")
+    secure = _is_production if raw_secure is None else raw_secure.lower() in {"1", "true", "yes"}
+    samesite = os.getenv("COOKIE_SAMESITE", "lax").lower()
+    if samesite not in {"lax", "strict", "none"}:
+        samesite = "lax"
+    return {"httponly": True, "samesite": samesite, "secure": secure, "max_age": max_age}
 
 
 class HoldingCreate(BaseModel):
@@ -191,7 +204,7 @@ def login(payload: LoginRequest, response: Response) -> dict:
         raise HTTPException(status_code=401, detail="Invalid email or password")
     if not user.email_verified:
         raise HTTPException(status_code=403, detail="Please verify your email before signing in")
-    response.set_cookie("alphasage_session", create_session_token(user.id), httponly=True, samesite="lax", secure=False, max_age=604800)
+    response.set_cookie("alphasage_session", create_session_token(user.id), **_cookie_options(604800))
     return {"id": user.id, "email": user.email, "display_name": user.display_name}
 
 
@@ -211,7 +224,7 @@ def google_start(response: Response) -> RedirectResponse:
         "prompt": "select_account",
     })
     redirect = RedirectResponse(f"{GOOGLE_AUTHORIZATION_URL}?{query}")
-    redirect.set_cookie("alphasage_google_state", state, httponly=True, samesite="lax", secure=False, max_age=600)
+    redirect.set_cookie("alphasage_google_state", state, **_cookie_options(600))
     return redirect
 
 
@@ -249,7 +262,7 @@ def google_callback(code: str | None = None, state: str | None = None, error: st
         stored_user.display_name = stored_user.display_name or profile.get("name")
         session.commit()
     redirect = RedirectResponse(frontend_url)
-    redirect.set_cookie("alphasage_session", create_session_token(user.id), httponly=True, samesite="lax", secure=False, max_age=604800)
+    redirect.set_cookie("alphasage_session", create_session_token(user.id), **_cookie_options(604800))
     redirect.delete_cookie("alphasage_google_state")
     return redirect
 
@@ -279,7 +292,7 @@ def verify_email(payload: EmailVerificationRequest, response: Response) -> dict:
         raise HTTPException(status_code=400, detail="Verification code is invalid or expired")
     with get_session() as session:
         user = session.get(User, user_id)
-        response.set_cookie("alphasage_session", create_session_token(user.id), httponly=True, samesite="lax", secure=False, max_age=604800)
+        response.set_cookie("alphasage_session", create_session_token(user.id), **_cookie_options(604800))
         return {"id": user.id, "email": user.email, "display_name": user.display_name, "email_verified": True}
 
 
@@ -364,6 +377,24 @@ def require_user(alphasage_session: str | None = Cookie(default=None)) -> User:
 @app.get("/api/portfolio")
 def get_portfolio(user: User = Depends(require_user)) -> dict:
     return _portfolio_response(user.id)
+
+
+@app.get("/api/portfolio/history")
+def get_portfolio_history(period: str = "6mo", user: User = Depends(require_user)) -> dict:
+    """Return historical portfolio value time-series for the authenticated user."""
+    allowed_periods = {"1mo", "3mo", "6mo", "1y", "ytd"}
+    selected_period = period if period in allowed_periods else "6mo"
+    raw = load_portfolio_raw(user.id)
+    if not raw["holdings"]:
+        return {"period": selected_period, "points": []}
+    frame = get_portfolio_value_history(raw["holdings"], period=selected_period)
+    points = []
+    if not frame.empty:
+        for _, row in frame.iterrows():
+            date_value = row["Date"]
+            date_str = date_value.strftime("%Y-%m-%d") if hasattr(date_value, "strftime") else str(date_value)[:10]
+            points.append({"date": date_str, "value": round(float(row["Value"]), 2)})
+    return {"period": selected_period, "points": points}
 
 
 @app.get("/api/portfolio/risk")
@@ -473,7 +504,14 @@ def get_news(query: str = "Indian stock market", page_size: int = 12, user: User
                 title = item.findtext("title") or ""
                 url = item.findtext("link") or ""
                 if title and url:
-                    articles.append({"title": title, "url": url, "source": item.findtext("source") or "Google News source", "published_at": item.findtext("pubDate"), "description": clean_news_description(item.findtext("description")), "sentiment": "Neutral"})
+                    sentiment = "Neutral"
+                    try:
+                        from textblob import TextBlob
+                        polarity = round(TextBlob(title).sentiment.polarity, 3)
+                        sentiment = "Positive" if polarity >= 0.05 else ("Negative" if polarity <= -0.05 else "Neutral")
+                    except ImportError:
+                        pass
+                    articles.append({"title": title, "url": url, "source": item.findtext("source") or "Google News source", "published_at": item.findtext("pubDate"), "description": clean_news_description(item.findtext("description")), "sentiment": sentiment})
             return {"articles": articles, "status": "Live headlines via Google News RSS"}
         except (requests.RequestException, ET.ParseError):
             return {"articles": [], "status": "Live news provider unavailable"}
@@ -635,6 +673,17 @@ def get_notes(user: User = Depends(require_user)) -> list[dict]:
     with get_session() as session:
         rows = session.query(Note).filter(Note.user_id == user.id).order_by(Note.created_at.desc()).all()
         return [{"id": row.id, "symbol": row.symbol, "body": row.body, "created_at": row.created_at.isoformat()} for row in rows]
+
+
+@app.delete("/api/notes/{note_id}")
+def delete_note(note_id: str, user: User = Depends(require_user)) -> dict:
+    with get_session() as session:
+        row = session.query(Note).filter(Note.id == note_id, Note.user_id == user.id).first()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Note not found")
+        session.delete(row)
+        session.commit()
+    return {"status": "deleted", "id": note_id}
 
 
 @app.post("/api/alerts", status_code=201)
@@ -914,7 +963,7 @@ def import_holdings(payload: HoldingsImport, user: User = Depends(require_user))
 @app.delete("/api/portfolio/holdings/{symbol}")
 def delete_holding(symbol: str, user: User = Depends(require_user)) -> dict:
     existing = {item["symbol"] for item in load_portfolio_raw(user.id)["holdings"]}
-    normalized = symbol.upper()
+    normalized = symbol.upper().strip()
     if normalized not in existing:
         raise HTTPException(status_code=404, detail="Holding not found")
     remove_stock(normalized, user.id)

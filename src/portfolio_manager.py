@@ -129,8 +129,6 @@ def add_stock(
 ) -> bool:
     portfolio_id = _ensure_demo_portfolio(user_id)
     symbol = symbol.upper().strip()
-    if not symbol.endswith(".NS") and not symbol.endswith(".BO"):
-        symbol = symbol + ".NS"
 
     now = _now()
     with get_connection() as connection:
