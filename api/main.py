@@ -41,6 +41,16 @@ from src.portfolio_manager import add_stock, load_portfolio_raw, remove_stock
 from src.market_data import MarketDataService
 from src.market_cache import MarketCache
 from src.alert_service import evaluate_alerts
+from src.news_utils import (
+    classify_market_sentiment,
+    clean_headline,
+    dedupe_description,
+    extract_domain,
+    extract_rss_thumbnail,
+    favicon_for_domain,
+    get_cached_news,
+    set_cached_news,
+)
 from src.rate_limit import rate_limiter
 
 load_dotenv()
@@ -146,7 +156,10 @@ class FeedbackCreate(BaseModel):
     category: str = Field(default="feature", pattern="^(bug|ux|feature|other)$")
     message: str = Field(min_length=5, max_length=2000)
     page: str | None = Field(default=None, max_length=80)
-    contact_email: str | None = Field(default=None, max_length=200)
+
+
+class FeedbackStatusUpdate(BaseModel):
+    status: str = Field(pattern="^(new|reviewed|done)$")
 
 
 class WaitlistJoin(BaseModel):
@@ -170,6 +183,52 @@ def _int_env(name: str, default: int) -> int:
         return max(1, int(os.getenv(name, str(default))))
     except ValueError:
         return default
+
+
+def _admin_emails() -> set[str]:
+    raw = ",".join(filter(None, [os.getenv("ADMIN_EMAIL", ""), os.getenv("ADMIN_EMAILS", "")]))
+    return {item.strip().lower() for item in raw.split(",") if item.strip()}
+
+
+def _is_admin_user(user: User | None) -> bool:
+    if not user or not user.email:
+        return False
+    return user.email.strip().lower() in _admin_emails()
+
+
+def _require_admin(
+    x_admin_token: str | None,
+    authorization: str | None,
+    alphasage_session: str | None,
+) -> None:
+    configured_token = os.getenv("ADMIN_METRICS_TOKEN", "").strip()
+    allowed_emails = _admin_emails()
+    if not configured_token and not allowed_emails:
+        raise HTTPException(
+            status_code=503,
+            detail="Admin inbox is disabled (configure ADMIN_EMAIL or ADMIN_METRICS_TOKEN)",
+        )
+
+    # 1. Check explicit admin bearer / X-Admin-Token header
+    provided = (x_admin_token or "").strip()
+    if not provided and authorization and authorization.lower().startswith("bearer "):
+        provided = authorization[7:].strip()
+    if provided:
+        if configured_token and secrets.compare_digest(provided, configured_token):
+            return
+        raise HTTPException(status_code=401, detail="Invalid admin token")
+
+    # 2. Otherwise check authenticated session user against ADMIN_EMAIL(S) allowlist
+    if alphasage_session:
+        user_id = read_session_token(alphasage_session)
+        if user_id:
+            with get_session() as session:
+                user = session.get(User, user_id)
+                if user:
+                    if _is_admin_user(user):
+                        return
+                    raise HTTPException(status_code=403, detail="Admin access required")
+    raise HTTPException(status_code=401, detail="Admin authentication required")
 
 
 def _increment_metric(event_name: str) -> None:
@@ -263,7 +322,7 @@ def login(payload: LoginRequest, response: Response) -> dict:
     if not user.email_verified:
         raise HTTPException(status_code=403, detail="Please verify your email before signing in")
     response.set_cookie("alphasage_session", create_session_token(user.id), **_cookie_options(604800))
-    return {"id": user.id, "email": user.email, "display_name": user.display_name}
+    return {"id": user.id, "email": user.email, "display_name": user.display_name, "is_admin": _is_admin_user(user)}
 
 
 @app.get("/api/auth/google/start")
@@ -340,7 +399,7 @@ def current_user(alphasage_session: str | None = Cookie(default=None)) -> dict:
         user = session.get(User, user_id)
         if not user:
             raise HTTPException(status_code=401, detail="Session user not found")
-        return {"id": user.id, "email": user.email, "display_name": user.display_name}
+        return {"id": user.id, "email": user.email, "display_name": user.display_name, "is_admin": _is_admin_user(user)}
 
 
 @app.post("/api/auth/verify-email")
@@ -351,7 +410,7 @@ def verify_email(payload: EmailVerificationRequest, response: Response) -> dict:
     with get_session() as session:
         user = session.get(User, user_id)
         response.set_cookie("alphasage_session", create_session_token(user.id), **_cookie_options(604800))
-        return {"id": user.id, "email": user.email, "display_name": user.display_name, "email_verified": True}
+        return {"id": user.id, "email": user.email, "display_name": user.display_name, "email_verified": True, "is_admin": _is_admin_user(user)}
 
 
 @app.post("/api/auth/forgot-password")
@@ -564,32 +623,24 @@ def public_config() -> dict:
 
 
 @app.post("/api/feedback", status_code=201)
-def submit_feedback(
-    payload: FeedbackCreate,
-    http_request: Request,
-    alphasage_session: str | None = Cookie(default=None),
-) -> dict:
-    """Store lightweight product feedback with IP/user rate limiting."""
-    user_id = read_session_token(alphasage_session or "") if alphasage_session else None
+def submit_feedback(payload: FeedbackCreate, http_request: Request) -> dict:
+    """Store 100% anonymous product feedback — zero user ID, email, name, IP, or session stored."""
     limit = _int_env("FEEDBACK_RATE_LIMIT_PER_HOUR", 10)
-    keys = [f"feedback:ip:{_client_ip(http_request)}"]
-    if user_id:
-        keys.append(f"feedback:user:{user_id}")
-    _enforce_rate_limit(keys, limit, "Feedback submission")
+    # Rate limit transiently in memory only; IP is never persisted to SQLite.
+    _enforce_rate_limit([f"feedback:ip:{_client_ip(http_request)}"], limit, "Feedback submission")
     entry = FeedbackEntry(
         id=str(uuid.uuid4()),
-        user_id=user_id,
         category=payload.category,
         message=payload.message.strip(),
         page=(payload.page or "").strip()[:80] or None,
-        contact_email=(payload.contact_email or "").strip().lower()[:200] or None,
+        status="new",
         created_at=datetime.now(UTC),
     )
     with get_session() as session:
         session.add(entry)
         session.commit()
     _increment_metric("feedback_submissions")
-    return {"id": entry.id, "status": "received", "message": "Thanks for helping improve AlphaSage!"}
+    return {"id": entry.id, "status": "received", "message": "Thanks! Your anonymous feedback was received."}
 
 
 @app.post("/api/waitlist", status_code=201)
@@ -636,16 +687,10 @@ def track_demo_open(http_request: Request) -> dict:
 def admin_validation_summary(
     x_admin_token: str | None = Header(default=None),
     authorization: str | None = Header(default=None),
+    alphasage_session: str | None = Cookie(default=None),
 ) -> dict:
-    """Admin-only aggregate validation counts + recent feedback & waitlist entries."""
-    configured = os.getenv("ADMIN_METRICS_TOKEN", "").strip()
-    if not configured:
-        raise HTTPException(status_code=503, detail="Admin metrics endpoint is disabled (ADMIN_METRICS_TOKEN not set)")
-    provided = (x_admin_token or "").strip()
-    if not provided and authorization and authorization.lower().startswith("bearer "):
-        provided = authorization[7:].strip()
-    if not provided or not secrets.compare_digest(provided, configured):
-        raise HTTPException(status_code=401, detail="Invalid admin token")
+    """Admin-only aggregate validation counts + anonymous feedback & separate waitlist entries."""
+    _require_admin(x_admin_token, authorization, alphasage_session)
 
     with get_session() as session:
         rows = session.query(ValidationMetric).all()
@@ -653,10 +698,10 @@ def admin_validation_summary(
         for row in rows:
             counts[row.event_name] = row.count
         recent_feedback = (
-            session.query(FeedbackEntry).order_by(FeedbackEntry.created_at.desc()).limit(30).all()
+            session.query(FeedbackEntry).order_by(FeedbackEntry.created_at.desc()).limit(200).all()
         )
         waitlist_rows = (
-            session.query(WaitlistEntry).order_by(WaitlistEntry.created_at.desc()).limit(50).all()
+            session.query(WaitlistEntry).order_by(WaitlistEntry.created_at.desc()).limit(200).all()
         )
         feature_breakdown: dict[str, int] = {}
         for item in waitlist_rows:
@@ -671,7 +716,7 @@ def admin_validation_summary(
                 "category": f.category,
                 "message": f.message,
                 "page": f.page,
-                "contact_email": f.contact_email,
+                "status": f.status,
                 "created_at": f.created_at.isoformat(),
             }
             for f in recent_feedback
@@ -689,46 +734,121 @@ def admin_validation_summary(
     }
 
 
+@app.patch("/api/admin/feedback/{feedback_id}")
+def update_feedback_status(
+    feedback_id: str,
+    payload: FeedbackStatusUpdate,
+    x_admin_token: str | None = Header(default=None),
+    authorization: str | None = Header(default=None),
+    alphasage_session: str | None = Cookie(default=None),
+) -> dict:
+    """Admin-only status toggle (new / reviewed / done) on an anonymous feedback entry."""
+    _require_admin(x_admin_token, authorization, alphasage_session)
+    with get_session() as session:
+        row = session.get(FeedbackEntry, feedback_id)
+        if row is None:
+            raise HTTPException(status_code=404, detail="Feedback entry not found")
+        row.status = payload.status
+        session.commit()
+        return {"id": row.id, "status": row.status}
+
+
 @app.get("/api/news")
-def get_news(query: str = "Indian stock market", page_size: int = 12, user: User = Depends(require_user)) -> dict:
-    """Return linked headlines from the configured provider; never fabricate news."""
+def get_news(query: str = "Indian stock market", page_size: int = 18, user: User = Depends(require_user)) -> dict:
+    """Return cleaned, deduplicated, linked headlines with accurate market sentiment."""
+    safe_query = query.strip() or "Indian stock market"
+    limit = max(1, min(page_size, 50))
+    cache_key = f"{safe_query.lower()}|{limit}"
+    cached = get_cached_news(cache_key)
+    if cached is not None:
+        return cached
+
     api_key = os.getenv("NEWS_API_KEY", "")
     if not api_key:
         try:
-            rss = requests.get("https://news.google.com/rss/search", params={"q": query, "hl": "en-IN", "gl": "IN", "ceid": "IN:en"}, timeout=12)
+            rss = requests.get(
+                "https://news.google.com/rss/search",
+                params={"q": safe_query, "hl": "en-IN", "gl": "IN", "ceid": "IN:en"},
+                timeout=10,
+                headers={"User-Agent": "Mozilla/5.0 (compatible; AlphaSageBot/1.0)"},
+            )
+            rss.raise_for_status()
             root = ET.fromstring(rss.text)
-            articles = []
-            for item in root.findall(".//item")[: min(page_size, 50)]:
-                title = item.findtext("title") or ""
-                url = item.findtext("link") or ""
-                if title and url:
-                    sentiment = "Neutral"
-                    try:
-                        from textblob import TextBlob
-                        polarity = round(TextBlob(title).sentiment.polarity, 3)
-                        sentiment = "Positive" if polarity >= 0.05 else ("Negative" if polarity <= -0.05 else "Neutral")
-                    except ImportError:
-                        pass
-                    articles.append({"title": title, "url": url, "source": item.findtext("source") or "Google News source", "published_at": item.findtext("pubDate"), "description": clean_news_description(item.findtext("description")), "sentiment": sentiment})
-            return {"articles": articles, "status": "Live headlines via Google News RSS"}
+            articles: list[dict] = []
+            seen_titles: set[str] = set()
+            for item in root.findall(".//item"):
+                if len(articles) >= limit:
+                    break
+                raw_title = item.findtext("title") or ""
+                url = (item.findtext("link") or "").strip()
+                source_el = item.find("source")
+                source_name = (source_el.text if source_el is not None and source_el.text else "Market Source").strip()
+                source_url = source_el.attrib.get("url") if source_el is not None else None
+                title = clean_headline(raw_title, source_name)
+                if not title or not url:
+                    continue
+                dedupe_key = re.sub(r"[^a-z0-9]+", "", title.lower())
+                if dedupe_key in seen_titles:
+                    continue
+                seen_titles.add(dedupe_key)
+                raw_desc = item.findtext("description")
+                domain = extract_domain(source_url) or extract_domain(url)
+                articles.append({
+                    "title": title,
+                    "url": url,
+                    "source": source_name,
+                    "source_domain": domain,
+                    "favicon_url": favicon_for_domain(domain),
+                    "image_url": extract_rss_thumbnail(item, raw_desc),
+                    "published_at": item.findtext("pubDate"),
+                    "description": dedupe_description(title, raw_desc, source_name),
+                    "sentiment": classify_market_sentiment(title),
+                })
+            payload = {"articles": articles, "status": "Live headlines via Google News RSS"}
+            set_cached_news(cache_key, payload)
+            return payload
         except (requests.RequestException, ET.ParseError):
             return {"articles": [], "status": "Live news provider unavailable"}
-    response = requests.get("https://newsapi.org/v2/everything", params={"q": query, "language": "en", "sortBy": "publishedAt", "pageSize": min(page_size, 50), "apiKey": api_key}, timeout=12)
-    if not response.ok:
+
+    try:
+        response = requests.get(
+            "https://newsapi.org/v2/everything",
+            params={"q": safe_query, "language": "en", "sortBy": "publishedAt", "pageSize": limit, "apiKey": api_key},
+            timeout=10,
+        )
+        if not response.ok:
+            return {"articles": [], "status": "News provider unavailable"}
+    except requests.RequestException:
         return {"articles": [], "status": "News provider unavailable"}
+
     articles = []
+    seen_titles = set()
     for article in response.json().get("articles", []):
-        if article.get("title") and article.get("url"):
-            polarity = 0.0
-            title = article["title"]
-            try:
-                from textblob import TextBlob
-                polarity = round(TextBlob(title).sentiment.polarity, 3)
-            except ImportError:
-                pass
-            sentiment = "Positive" if polarity >= 0.05 else ("Negative" if polarity <= -0.05 else "Neutral")
-            articles.append({"title": title, "url": article["url"], "source": (article.get("source") or {}).get("name") or "Unknown source", "published_at": article.get("publishedAt"), "description": clean_news_description(article.get("description")), "sentiment": sentiment})
-    return {"articles": articles, "status": "Live provider headlines"}
+        raw_title = article.get("title") or ""
+        url = (article.get("url") or "").strip()
+        source_name = ((article.get("source") or {}).get("name") or "Unknown source").strip()
+        title = clean_headline(raw_title, source_name)
+        if not title or not url:
+            continue
+        dedupe_key = re.sub(r"[^a-z0-9]+", "", title.lower())
+        if dedupe_key in seen_titles:
+            continue
+        seen_titles.add(dedupe_key)
+        domain = extract_domain(url)
+        articles.append({
+            "title": title,
+            "url": url,
+            "source": source_name,
+            "source_domain": domain,
+            "favicon_url": favicon_for_domain(domain),
+            "image_url": article.get("urlToImage") or None,
+            "published_at": article.get("publishedAt"),
+            "description": dedupe_description(title, article.get("description"), source_name),
+            "sentiment": classify_market_sentiment(title),
+        })
+    payload = {"articles": articles, "status": "Live provider headlines"}
+    set_cached_news(cache_key, payload)
+    return payload
 
 
 @app.post("/api/research/save-news", status_code=201)

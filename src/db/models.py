@@ -184,11 +184,10 @@ class FeedbackEntry(Base):
     __tablename__ = "feedback_entries"
 
     id: Mapped[str] = mapped_column(String, primary_key=True)
-    user_id: Mapped[str | None] = mapped_column(String)
     category: Mapped[str] = mapped_column(String, nullable=False)
     message: Mapped[str] = mapped_column(Text, nullable=False)
     page: Mapped[str | None] = mapped_column(String)
-    contact_email: Mapped[str | None] = mapped_column(String)
+    status: Mapped[str] = mapped_column(String, nullable=False, default="new")
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
 
 

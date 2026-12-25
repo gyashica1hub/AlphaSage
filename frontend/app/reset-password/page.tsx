@@ -4,9 +4,10 @@ import { FormEvent, Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { MotionConfig, motion } from "framer-motion";
-import { ArrowLeft, Sparkles } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { apiFetch } from "../../lib/api";
 import { AuroraBackdrop, EASE_PREMIUM } from "../../components/ui/MotionPrimitives";
+import { AlphaSageLogo } from "../../components/ui/AlphaSageLogo";
 
 function ResetPasswordForm() {
   const params = useSearchParams();
@@ -44,7 +45,7 @@ function ResetPasswordForm() {
     >
       <div className="brand" style={{ borderBottom: 0, padding: "0 0 28px" }}>
         <div className="brand-mark">
-          <Sparkles size={18} />
+          <AlphaSageLogo size={38} />
         </div>
         <div>
           <strong>AlphaSage</strong>

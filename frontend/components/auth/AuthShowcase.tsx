@@ -3,6 +3,7 @@
 import { motion, useMotionValue, useSpring, useTransform } from "framer-motion";
 import { ArrowRight, Play, ShieldCheck, Sparkles, TrendingUp } from "lucide-react";
 import { AuroraBackdrop, EASE_PREMIUM } from "../ui/MotionPrimitives";
+import { AlphaSageLogo } from "../ui/AlphaSageLogo";
 
 export function AuthShowcase({
   mode,
@@ -75,7 +76,7 @@ export function AuthShowcase({
           transition={{ duration: 0.5, ease: EASE_PREMIUM }}
         >
           <div className="brand-mark">
-            <Sparkles size={18} />
+            <AlphaSageLogo size={42} />
           </div>
           <div>
             <strong>AlphaSage</strong>

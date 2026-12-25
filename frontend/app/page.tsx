@@ -18,6 +18,7 @@ import {
   Newspaper,
   Search,
   Settings,
+  ShieldCheck,
   Sparkles,
   Sun,
   WalletCards,
@@ -62,6 +63,7 @@ import {
   ToastStack,
 } from "../components/ui/MotionPrimitives";
 import { CommandPalette } from "../components/ui/CommandPalette";
+import { AlphaSageLogo } from "../components/ui/AlphaSageLogo";
 import { FeedbackModal, WaitlistModal } from "../components/ui/FeedbackAndWaitlistModals";
 import { AuthShowcase } from "../components/auth/AuthShowcase";
 import { StockPreviewDrawer } from "../components/ui/StockPreviewDrawer";
@@ -977,7 +979,7 @@ export default function Home() {
         <aside className="sidebar">
           <div className="brand">
             <div className="brand-mark">
-              <Sparkles size={18} />
+              <AlphaSageLogo size={38} />
             </div>
             <div>
               <strong>AlphaSage</strong>
@@ -1021,6 +1023,16 @@ export default function Home() {
             <MessageSquarePlus size={15} /> Send feedback
           </button>
 
+          {!demoMode && authUser.is_admin && (
+            <a
+              href="/admin"
+              className="sidebar-feedback-btn"
+              style={{ textDecoration: "none", borderColor: "var(--glass-border-strong)", color: "var(--accent)" }}
+            >
+              <ShieldCheck size={15} /> Admin Inbox
+            </a>
+          )}
+
           <div className="guest-card">
             <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 600 }}>
               <span className="status-dot" style={demoMode ? { background: "var(--warning)" } : undefined} />
@@ -1059,7 +1071,7 @@ export default function Home() {
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
                   <div className="brand" style={{ borderBottom: 0, padding: "4px 6px" }}>
                     <div className="brand-mark">
-                      <Sparkles size={17} />
+                      <AlphaSageLogo size={34} />
                     </div>
                     <div>
                       <strong>AlphaSage</strong>
@@ -1082,6 +1094,15 @@ export default function Home() {
                 >
                   <MessageSquarePlus size={15} /> Send feedback
                 </button>
+                {!demoMode && authUser.is_admin && (
+                  <a
+                    href="/admin"
+                    className="sidebar-feedback-btn"
+                    style={{ textDecoration: "none", borderColor: "var(--glass-border-strong)", color: "var(--accent)" }}
+                  >
+                    <ShieldCheck size={15} /> Admin Inbox
+                  </a>
+                )}
                 <div className="guest-card">
                   <strong>{effectiveName}</strong>
                   <p>Secure session active</p>

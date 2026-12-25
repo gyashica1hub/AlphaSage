@@ -31,6 +31,13 @@
 
 ## System Architecture
 
+<p align="center">
+  <img src="assets/alphasage-architecture-poster.svg" alt="AlphaSage — End-to-End Architecture & Workflow" width="100%">
+</p>
+
+<details>
+<summary>View interactive Mermaid diagram</summary>
+
 ```mermaid
 flowchart LR
     U["Browser (Desktop / Mobile)"] -->|HTTPS :443| C["Caddy Reverse Proxy\n(Auto Let's Encrypt TLS + zstd/gzip)"]
@@ -44,6 +51,8 @@ flowchart LR
     API --> AI["Bounded AI Supervisor\n(Citation-Gated Research)"]
     API --> DB[("SQLite Volume\n(SQLAlchemy + Alembic)")]
 ```
+
+</details>
 
 ---
 

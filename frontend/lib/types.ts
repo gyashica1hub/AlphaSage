@@ -150,6 +150,7 @@ export type AuthUser = {
   id: string;
   email: string;
   display_name?: string | null;
+  is_admin?: boolean;
 };
 
 export type AlertRule = {
@@ -228,6 +229,9 @@ export type NewsArticle = {
   title: string;
   url: string;
   source: string;
+  source_domain?: string | null;
+  favicon_url?: string | null;
+  image_url?: string | null;
   published_at?: string | null;
   description?: string | null;
   sentiment?: string;

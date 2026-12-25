@@ -42,6 +42,10 @@ function StockCandleChart({ details }: { details: StockDetails }) {
 
   const selectionLeft = drag ? Math.min(drag.start, drag.current) : null;
   const selectionWidth = drag ? Math.abs(drag.current - drag.start) : 0;
+  const rangeReturnPct =
+    history.length > 1 && history[0].close > 0
+      ? ((history[history.length - 1].close - history[0].close) / history[0].close) * 100
+      : null;
 
   return (
     <div className="stock-chart">
@@ -136,10 +140,10 @@ function StockCandleChart({ details }: { details: StockDetails }) {
             <em className="purchase-legend">Avg ₹{details.purchase_price.toLocaleString("en-IN")}</em>
           )}
         </span>
-        <span className={details.stock_return_pct != null && details.stock_return_pct < 0 ? "negative" : "positive"}>
-          {details.stock_return_pct == null
+        <span className={rangeReturnPct != null && rangeReturnPct < 0 ? "negative" : "positive"}>
+          {rangeReturnPct == null
             ? "—"
-            : `${details.stock_return_pct >= 0 ? "+" : ""}${details.stock_return_pct.toFixed(2)}%`}
+            : `${rangeReturnPct >= 0 ? "+" : ""}${rangeReturnPct.toFixed(2)}%`}
         </span>
       </div>
     </div>
@@ -171,16 +175,17 @@ export function StockPreviewDrawer({
     };
   }, [details]);
 
-  return (
-    <AnimatePresence>
-      {details && (
-        <motion.aside
-          className={`stock-preview${expanded ? " expanded" : ""}`}
-          initial={{ opacity: 0, y: 28, scale: 0.95 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, y: 24, scale: 0.96 }}
-          transition={{ type: "spring", stiffness: 360, damping: 30 }}
-        >
+  useEffect(() => {
+    if (!details) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [details, onClose]);
+
+  const cardBody = details ? (
+    <>
           <div className="preview-heading">
             <div>
               <span className="kicker">Selected Instrument</span>
@@ -263,7 +268,7 @@ export function StockPreviewDrawer({
                 ? "Needs more history"
                 : `Range ${details.forecast.lower_bound.toFixed(2)} – ${details.forecast.upper_bound.toFixed(2)}`}
             </span>
-            <em>Moving-average benchmark · not investment advice</em>
+            <em>Moving-average benchmark · educational research only</em>
           </div>
 
           <div className="preview-fundamentals">
@@ -271,7 +276,9 @@ export function StockPreviewDrawer({
               <small>Market cap</small>
               <strong>
                 {details.fundamentals?.market_cap
-                  ? `${(details.fundamentals.market_cap / 1e7).toFixed(1)} Cr`
+                  ? details.symbol.endsWith(".NS") || details.symbol.endsWith(".BO")
+                    ? `₹${(details.fundamentals.market_cap / 1e7).toFixed(1)} Cr`
+                    : `$${(details.fundamentals.market_cap / 1e9).toFixed(1)}B`
                   : "—"}
               </strong>
             </span>
@@ -288,7 +295,7 @@ export function StockPreviewDrawer({
               </strong>
             </span>
             <span>
-              <small>vs {details.benchmark_symbol || "index"}</small>
+              <small>vs {details.benchmark_symbol || "index"} (MAX)</small>
               <strong>
                 {details.benchmark_return_pct == null
                   ? "—"
@@ -296,8 +303,46 @@ export function StockPreviewDrawer({
               </strong>
             </span>
           </div>
+    </>
+  ) : null;
+
+  return (
+    <AnimatePresence>
+      {details && expanded ? (
+        <motion.div
+          key="preview-expanded-backdrop"
+          className="modal-backdrop"
+          style={{ zIndex: 90 }}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.18 }}
+          onClick={onExpand}
+        >
+          <motion.aside
+            key="preview-expanded"
+            className="stock-preview-modal"
+            initial={{ opacity: 0, scale: 0.94, y: 16 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.95, y: 10 }}
+            transition={{ type: "spring", stiffness: 360, damping: 30 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {cardBody}
+          </motion.aside>
+        </motion.div>
+      ) : details ? (
+        <motion.aside
+          key="preview-docked"
+          className="stock-preview"
+          initial={{ opacity: 0, y: 28, scale: 0.95 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: 24, scale: 0.96 }}
+          transition={{ type: "spring", stiffness: 360, damping: 30 }}
+        >
+          {cardBody}
         </motion.aside>
-      )}
+      ) : null}
     </AnimatePresence>
   );
 }

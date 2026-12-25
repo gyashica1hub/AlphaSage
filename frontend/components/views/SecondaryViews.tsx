@@ -75,21 +75,13 @@ export function ScannerView({
         ) : (
           results.map((stock) => (
             <SpotlightCard key={`${stock.symbol}-${stock.name}`}>
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "minmax(180px,1.6fr) 1fr 0.6fr auto",
-                  gap: 14,
-                  alignItems: "center",
-                  padding: "15px 18px",
-                }}
-              >
+              <div className="scanner-row">
                 <div>
                   <strong style={{ display: "block", fontSize: 13 }}>{stock.name}</strong>
                   <small className="mono muted">{stock.symbol}</small>
                 </div>
-                <span className="muted" style={{ fontSize: 12 }}>{stock.sector || "Other"}</span>
-                <em className="mono muted" style={{ fontStyle: "normal", fontSize: 11 }}>{stock.exchange || "NSE"}</em>
+                <span className="muted hide-mobile" style={{ fontSize: 12 }}>{stock.sector || "Other"}</span>
+                <em className="mono muted hide-mobile" style={{ fontStyle: "normal", fontSize: 11 }}>{stock.exchange || "NSE"}</em>
                 <button className="text-action" onClick={() => onInspectStock(stock.symbol, stock.name)}>
                   Open research <ArrowUpRight size={14} />
                 </button>

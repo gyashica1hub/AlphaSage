@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { BookOpen, ExternalLink, FileText, NotebookPen, RefreshCw, Search, ShieldCheck, Sparkles, Trash2, X } from "lucide-react";
+import { Bookmark, BookOpen, ChevronRight, ExternalLink, FileText, NotebookPen, RefreshCw, Search, ShieldCheck, Sparkles, Trash2, TrendingDown, TrendingUp, Minus, X } from "lucide-react";
 import type { NewsArticle, ResearchDocument, ResearchNote, ResearchResult, SupervisorAnalysis } from "../../lib/types";
 import { apiFetch } from "../../lib/api";
 import { DEMO_DOCUMENTS, DEMO_NEWS, DEMO_NOTES, DEMO_SUPERVISOR_SAMPLE } from "../../lib/demoData";
@@ -33,6 +33,144 @@ const BEGINNER_GUIDES: Record<string, { summary: string; paragraphs: string[] }>
   },
 };
 
+function formatRelativeTime(value?: string | null): string {
+  if (!value) return "Recent";
+  const parsed = new Date(value).getTime();
+  if (Number.isNaN(parsed)) return "Recent";
+  const diffSeconds = Math.max(0, Math.floor((Date.now() - parsed) / 1000));
+  if (diffSeconds < 60) return "Just now";
+  const mins = Math.floor(diffSeconds / 60);
+  if (mins < 60) return `${mins} min ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours} ${hours === 1 ? "hour" : "hours"} ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 30) return `${days} ${days === 1 ? "day" : "days"} ago`;
+  return new Date(parsed).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+}
+
+function sourceHue(name: string): number {
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) % 360;
+  return hash;
+}
+
+function NewsCard({
+  article,
+  saved,
+  index,
+  onOpen,
+  onSave,
+}: {
+  article: NewsArticle;
+  saved: boolean;
+  index: number;
+  onOpen: (article: NewsArticle) => void;
+  onSave: (article: NewsArticle) => void;
+}) {
+  const [faviconFailed, setFaviconFailed] = useState(false);
+  const [thumbFailed, setThumbFailed] = useState(false);
+  const sentiment = (article.sentiment || "Neutral").toLowerCase();
+  const hue = sourceHue(article.source || "Market");
+  const monogram = (article.source || "M").trim().slice(0, 2).toUpperCase();
+  const showThumb = Boolean(article.image_url) && !thumbFailed;
+  const TrendIcon = sentiment === "positive" ? TrendingUp : sentiment === "negative" ? TrendingDown : Minus;
+
+  return (
+    <motion.article
+      className="gnews-card"
+      initial={{ opacity: 0, y: 12 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.3, delay: Math.min(index, 8) * 0.035, ease: EASE_PREMIUM }}
+    >
+      <div className="gnews-body">
+        <div className="gnews-source-row">
+          <div className="gnews-source">
+            {article.favicon_url && !faviconFailed ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={article.favicon_url}
+                alt=""
+                width={18}
+                height={18}
+                className="gnews-favicon"
+                loading="lazy"
+                referrerPolicy="no-referrer"
+                onError={() => setFaviconFailed(true)}
+              />
+            ) : (
+              <span
+                className="gnews-favicon-fallback"
+                style={{ background: `hsl(${hue} 58% 28%)`, color: `hsl(${hue} 90% 88%)` }}
+                aria-hidden="true"
+              >
+                {monogram}
+              </span>
+            )}
+            <span className="gnews-publisher">{article.source}</span>
+          </div>
+          <button
+            type="button"
+            className={`gnews-bookmark${saved ? " saved" : ""}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              onSave(article);
+            }}
+            aria-label={saved ? "Saved to library" : "Save to source library"}
+            title={saved ? "Saved" : "Save to library"}
+          >
+            <Bookmark size={14} fill={saved ? "currentColor" : "none"} />
+          </button>
+        </div>
+
+        <button type="button" className="gnews-title-btn" onClick={() => onOpen(article)}>
+          <h3>{article.title}</h3>
+        </button>
+
+        <div className="gnews-meta-row">
+          <time dateTime={article.published_at || undefined}>
+            {formatRelativeTime(article.published_at)}
+          </time>
+          <span className={`sentiment-pill ${sentiment}`}>{article.sentiment || "Neutral"}</span>
+        </div>
+      </div>
+
+      <button
+        type="button"
+        className="gnews-thumb-btn"
+        onClick={() => onOpen(article)}
+        aria-label={`Open ${article.title}`}
+      >
+        {showThumb ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={article.image_url!}
+            alt=""
+            className="gnews-thumb-img"
+            loading="lazy"
+            referrerPolicy="no-referrer"
+            onError={() => setThumbFailed(true)}
+          />
+        ) : (
+          <div
+            className={`gnews-thumb-fallback ${sentiment}`}
+            style={{
+              background:
+                sentiment === "positive"
+                  ? "radial-gradient(circle at 30% 25%, rgba(54,229,156,0.24), rgba(12,18,30,0.92))"
+                  : sentiment === "negative"
+                    ? "radial-gradient(circle at 30% 25%, rgba(255,98,120,0.24), rgba(12,18,30,0.92))"
+                    : "radial-gradient(circle at 30% 25%, rgba(88,185,255,0.2), rgba(12,18,30,0.92))",
+            }}
+          >
+            <TrendIcon size={24} className={sentiment === "positive" ? "positive" : sentiment === "negative" ? "negative" : "muted"} />
+            <span>{monogram}</span>
+          </div>
+        )}
+      </button>
+    </motion.article>
+  );
+}
+
 export function ResearchView({
   notify,
   demoMode = false,
@@ -46,6 +184,7 @@ export function ResearchView({
   const [newsStatus, setNewsStatus] = useState("Loading headlines…");
   const [newsLoading, setNewsLoading] = useState(false);
   const [savedUrls, setSavedUrls] = useState<string[]>([]);
+  const [visibleCount, setVisibleCount] = useState(8);
   const [selectedArticle, setSelectedArticle] = useState<NewsArticle | null>(null);
   const [selectedGuide, setSelectedGuide] = useState<string | null>(null);
 
@@ -67,19 +206,20 @@ export function ResearchView({
   const [noteForm, setNoteForm] = useState({ symbol: "", body: "" });
 
   const loadNews = (query = newsQuery) => {
+    setVisibleCount(8);
     if (demoMode) {
       const q = query.trim().toLowerCase();
       const filtered =
         !q || q === "indian stock market"
           ? DEMO_NEWS
-          : DEMO_NEWS.filter((a) => `${a.title} ${a.description || ""}`.toLowerCase().includes(q));
+          : DEMO_NEWS.filter((a) => `${a.title} ${a.source} ${a.description || ""}`.toLowerCase().includes(q));
       setArticles(filtered.length ? filtered : DEMO_NEWS);
       setNewsStatus("Illustrative demo headlines");
       return;
     }
     setNewsLoading(true);
     setNewsStatus("Loading headlines…");
-    apiFetch<{ articles: NewsArticle[]; status: string }>(`/news?query=${encodeURIComponent(query)}`)
+    apiFetch<{ articles: NewsArticle[]; status: string }>(`/news?query=${encodeURIComponent(query)}&page_size=24`)
       .then((data) => {
         setArticles(data.articles || []);
         setNewsStatus(data.status || "");
@@ -120,8 +260,9 @@ export function ResearchView({
   }, [demoMode]);
 
   const saveArticle = (article: NewsArticle) => {
+    const already = savedUrls.includes(article.url);
+    if (!already) setSavedUrls((prev) => [...prev, article.url]);
     if (demoMode) {
-      setSavedUrls((prev) => (prev.includes(article.url) ? prev : [...prev, article.url]));
       setDocuments((prev) =>
         prev.some((d) => d.source_url === article.url)
           ? prev
@@ -145,11 +286,13 @@ export function ResearchView({
       body: JSON.stringify(article),
     })
       .then((res) => {
-        setSavedUrls((prev) => (prev.includes(article.url) ? prev : [...prev, article.url]));
         loadDocuments();
         notify("success", res.already_saved ? "Already in your source library." : "Saved to your source library.");
       })
-      .catch((err) => notify("error", err.message));
+      .catch((err) => {
+        if (!already) setSavedUrls((prev) => prev.filter((u) => u !== article.url));
+        notify("error", err.message);
+      });
   };
 
   const ingestDocument = () => {
@@ -371,29 +514,31 @@ export function ResearchView({
               {articles.length === 0 ? (
                 <div className="activity-empty">{newsStatus || "No articles returned."}</div>
               ) : (
-                <div className="news-feed-list">
-                  {articles.map((article) => {
-                    const sentiment = (article.sentiment || "Neutral").toLowerCase();
-                    return (
-                      <article className="news-item" key={`${article.url}-${article.title}`}>
-                        <button className="news-item-main" onClick={() => setSelectedArticle(article)}>
-                          <strong>{article.title}</strong>
-                          <small>
-                            {article.source}
-                            {article.published_at ? ` · ${new Date(article.published_at).toLocaleString()}` : ""}
-                          </small>
-                          {article.description && <p>{article.description}</p>}
-                        </button>
-                        <div className="news-item-actions">
-                          <span className={`sentiment-pill ${sentiment}`}>{article.sentiment || "Neutral"}</span>
-                          <button className="secondary compact" onClick={() => saveArticle(article)}>
-                            {savedUrls.includes(article.url) ? "Saved" : "Save"}
-                          </button>
-                        </div>
-                      </article>
-                    );
-                  })}
-                </div>
+                <>
+                  <div className="gnews-grid">
+                    {articles.slice(0, visibleCount).map((article, index) => (
+                      <NewsCard
+                        key={`${article.url}-${index}`}
+                        article={article}
+                        saved={savedUrls.includes(article.url)}
+                        index={index}
+                        onOpen={setSelectedArticle}
+                        onSave={saveArticle}
+                      />
+                    ))}
+                  </div>
+                  {articles.length > visibleCount && (
+                    <div className="gnews-more-wrap">
+                      <button
+                        type="button"
+                        className="gnews-more-btn"
+                        onClick={() => setVisibleCount((c) => c + 6)}
+                      >
+                        More news <ChevronRight size={15} />
+                      </button>
+                    </div>
+                  )}
+                </>
               )}
             </section>
           </motion.div>

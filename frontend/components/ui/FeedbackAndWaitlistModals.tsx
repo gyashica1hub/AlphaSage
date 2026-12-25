@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useState } from "react";
-import { Bug, CheckCircle2, ExternalLink, Lightbulb, MessageSquare, Sparkles, X } from "lucide-react";
+import { Bug, CheckCircle2, ExternalLink, Lightbulb, Lock, MessageSquare, Sparkles, X } from "lucide-react";
 import { apiFetch } from "../../lib/api";
 import { ModalShell } from "./MotionPrimitives";
 
@@ -29,14 +29,12 @@ export function FeedbackModal({
 }) {
   const [category, setCategory] = useState<"bug" | "ux" | "feature" | "other">("feature");
   const [message, setMessage] = useState("");
-  const [contactEmail, setContactEmail] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
 
   const handleClose = () => {
     setSubmitted(false);
     setMessage("");
-    setContactEmail("");
     onClose();
   };
 
@@ -59,11 +57,10 @@ export function FeedbackModal({
           category,
           message: message.trim(),
           page: activePage,
-          contact_email: contactEmail.trim() || null,
         }),
       });
       setSubmitted(true);
-      onNotify("success", res.message || "Feedback received!");
+      onNotify("success", res.message || "Anonymous feedback received!");
     } catch (err) {
       onNotify("error", err instanceof Error ? err.message : "Could not send feedback.");
     } finally {
@@ -100,6 +97,11 @@ export function FeedbackModal({
         </div>
       ) : (
         <form onSubmit={submit} style={{ display: "grid", gap: 14, marginTop: 14 }}>
+          <div className="anon-badge">
+            <Lock size={13} />
+            <span>100% anonymous — we don&apos;t store your name, email, or account.</span>
+          </div>
+
           <p className="modal-copy" style={{ margin: 0 }}>
             Spotted a bug, confusing chart, or missing workflow on <strong>{activePage}</strong>?
           </p>
@@ -127,16 +129,6 @@ export function FeedbackModal({
               value={message}
               onChange={(e) => setMessage(e.target.value)}
               placeholder="Tell us what happened or what would make AlphaSage more useful…"
-            />
-          </label>
-
-          <label>
-            Email (optional, for follow-up)
-            <input
-              type="email"
-              value={contactEmail}
-              onChange={(e) => setContactEmail(e.target.value)}
-              placeholder="you@example.com"
             />
           </label>
 

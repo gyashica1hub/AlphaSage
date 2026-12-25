@@ -172,11 +172,10 @@ CREATE TABLE IF NOT EXISTS market_actions (
 
 CREATE TABLE IF NOT EXISTS feedback_entries (
     id TEXT PRIMARY KEY,
-    user_id TEXT,
     category TEXT NOT NULL CHECK (category IN ('bug', 'ux', 'feature', 'other')),
     message TEXT NOT NULL,
     page TEXT,
-    contact_email TEXT,
+    status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new', 'reviewed', 'done')),
     created_at TEXT NOT NULL
 );
 

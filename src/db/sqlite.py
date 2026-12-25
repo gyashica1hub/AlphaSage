@@ -36,6 +36,26 @@ def initialize_database() -> None:
             connection.execute("ALTER TABLE alerts ADD COLUMN cooldown_minutes INTEGER NOT NULL DEFAULT 60")
         if "last_triggered_at" not in alert_columns:
             connection.execute("ALTER TABLE alerts ADD COLUMN last_triggered_at TEXT")
+        # Privacy-by-design migration: strip any legacy sender-identity columns from feedback_entries.
+        feedback_columns = {row[1] for row in connection.execute("PRAGMA table_info(feedback_entries)").fetchall()}
+        if feedback_columns and ({"user_id", "contact_email"} & feedback_columns or "status" not in feedback_columns):
+            connection.execute(
+                """CREATE TABLE feedback_entries_anon (
+                    id TEXT PRIMARY KEY,
+                    category TEXT NOT NULL CHECK (category IN ('bug', 'ux', 'feature', 'other')),
+                    message TEXT NOT NULL,
+                    page TEXT,
+                    status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new', 'reviewed', 'done')),
+                    created_at TEXT NOT NULL
+                )"""
+            )
+            status_expr = "status" if "status" in feedback_columns else "'new'"
+            connection.execute(
+                f"""INSERT INTO feedback_entries_anon (id, category, message, page, status, created_at)
+                    SELECT id, category, message, page, {status_expr}, created_at FROM feedback_entries"""
+            )
+            connection.execute("DROP TABLE feedback_entries")
+            connection.execute("ALTER TABLE feedback_entries_anon RENAME TO feedback_entries")
 
 
 def connection() -> Iterator[sqlite3.Connection]:
