@@ -319,7 +319,13 @@ export function DataCoverageView() {
   );
 }
 
-export function PricingView({ onNotify }: { onNotify: (tone: "success" | "info", text: string) => void }) {
+export function PricingView({
+  onNotify,
+  onOpenWaitlist,
+}: {
+  onNotify: (tone: "success" | "info", text: string) => void;
+  onOpenWaitlist: () => void;
+}) {
   return (
     <>
       <FadeIn className="page-header">
@@ -356,14 +362,14 @@ export function PricingView({ onNotify }: { onNotify: (tone: "success" | "info",
           <h2>Coming soon</h2>
           <p className="muted" style={{ fontSize: 13 }}>For multi-market investors and deeper workflows.</p>
           <ul>
-            {["Priority real-time provider feeds", "Multi-account broker sync", "Scheduled email & webhook briefings", "Team shared research libraries"].map((f) => (
+            {["Unlimited AI deep-dives", "Smart price & volatility alerts", "Portfolio risk PDF/CSV exports", "Priority provider coverage"].map((f) => (
               <li key={f} style={{ display: "flex", alignItems: "center", gap: 9 }}>
                 <Sparkles size={15} style={{ color: "var(--accent)" }} /> {f}
               </li>
             ))}
           </ul>
-          <button className="primary" onClick={() => onNotify("success", "Added to the Pro early-access interest list!")}>
-            Join early access
+          <button className="primary" onClick={onOpenWaitlist}>
+            Join early access waitlist
           </button>
         </SpotlightCard>
       </div>

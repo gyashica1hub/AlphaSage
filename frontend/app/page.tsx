@@ -3,14 +3,17 @@
 import { useCallback, useEffect, useState } from "react";
 import { AnimatePresence, MotionConfig, motion } from "framer-motion";
 import {
+  Activity,
   Bell,
   BookOpen,
   BriefcaseBusiness,
+  Command,
   Database,
   Globe2,
   LayoutDashboard,
   LogOut,
   Menu,
+  MessageSquarePlus,
   Moon,
   Newspaper,
   Search,
@@ -39,11 +42,27 @@ import type {
 } from "../lib/types";
 import { apiFetch, getApiBase, normalizePortfolio } from "../lib/api";
 import {
+  DEMO_ALERTS,
+  DEMO_DELIVERIES,
+  DEMO_HISTORY_BY_PERIOD,
+  DEMO_MARKETS,
+  DEMO_PORTFOLIO,
+  DEMO_RISK_METRICS,
+  DEMO_TRANSACTIONS,
+  DEMO_USER,
+  DEMO_WATCHLISTS,
+  DEMO_WATCHLIST_ITEMS,
+  DEMO_WATCHLIST_QUOTES,
+  buildDemoStockDetails,
+} from "../lib/demoData";
+import {
   AuroraBackdrop,
   EASE_PREMIUM,
   LoadingScreen,
   ToastStack,
 } from "../components/ui/MotionPrimitives";
+import { CommandPalette } from "../components/ui/CommandPalette";
+import { FeedbackModal, WaitlistModal } from "../components/ui/FeedbackAndWaitlistModals";
 import { AuthShowcase } from "../components/auth/AuthShowcase";
 import { StockPreviewDrawer } from "../components/ui/StockPreviewDrawer";
 import { DashboardView } from "../components/views/DashboardView";
@@ -51,6 +70,7 @@ import { PortfolioView } from "../components/views/PortfolioView";
 import { MarketsView } from "../components/views/MarketsView";
 import { ResearchView } from "../components/views/ResearchView";
 import { AlertsView, WatchlistsView } from "../components/views/WatchlistsAndAlertsView";
+import { SystemHealthView } from "../components/views/SystemHealthView";
 import {
   BlogView,
   DataCoverageView,
@@ -70,6 +90,7 @@ const NAV_ITEMS: { label: NavKey; icon: typeof LayoutDashboard; group: "Platform
   { label: "Blog", icon: BookOpen, group: "Markets" },
   { label: "Pricing", icon: WalletCards, group: "Account" },
   { label: "Data coverage", icon: Database, group: "Account" },
+  { label: "System health", icon: Activity, group: "Account", badge: "LIVE" },
   { label: "Settings", icon: Settings, group: "Account" },
 ];
 
@@ -84,6 +105,13 @@ const DEFAULT_PREFS: DisplayPreferences = {
 export default function Home() {
   const [active, setActive] = useState<NavKey>("Dashboard");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [waitlistOpen, setWaitlistOpen] = useState(false);
+  const [waitlistDismissed, setWaitlistDismissed] = useState(false);
+  const [externalFeedbackUrl, setExternalFeedbackUrl] = useState<string | null>(null);
+  const [demoMode, setDemoMode] = useState(false);
+  const [portfolioError, setPortfolioError] = useState<string | null>(null);
   const [preferences, setPreferences] = useState<DisplayPreferences>(DEFAULT_PREFS);
   const [displayName, setDisplayName] = useState("");
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
@@ -152,9 +180,16 @@ export default function Home() {
       const savedCompact = localStorage.getItem("alphasage.compactMode") === "true";
       document.documentElement.dataset.compactMode = savedCompact ? "true" : "false";
       setDisplayName(localStorage.getItem("alphasage.displayName") || "");
+      setWaitlistDismissed(localStorage.getItem("alphasage.waitlistDismissed") === "true");
     } catch {
       // Ignore malformed localStorage
     }
+    fetch(`${getApiBase()}/config/public`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.external_feedback_url) setExternalFeedbackUrl(data.external_feedback_url);
+      })
+      .catch(() => undefined);
   }, []);
 
   const savePreferences = (
@@ -173,13 +208,64 @@ export default function Home() {
     document.documentElement.dataset.compactMode = compactMode ? "true" : "false";
   };
 
-  const toggleTheme = () => {
-    const nextTheme = preferences.theme === "dark" ? "light" : "dark";
-    const next = { ...preferences, theme: nextTheme } as DisplayPreferences;
-    setPreferences(next);
-    document.documentElement.dataset.theme = nextTheme;
-    localStorage.setItem("alphasage.display", JSON.stringify(next));
-  };
+  const toggleTheme = useCallback(() => {
+    setPreferences((prev) => {
+      const nextTheme = prev.theme === "dark" ? "light" : "dark";
+      const next = { ...prev, theme: nextTheme } as DisplayPreferences;
+      document.documentElement.dataset.theme = nextTheme;
+      localStorage.setItem("alphasage.display", JSON.stringify(next));
+      return next;
+    });
+  }, []);
+
+  // Global keyboard shortcuts: Ctrl/Cmd+K Command Palette & g-chord navigation
+  useEffect(() => {
+    let chordPending = false;
+    let chordTimer = 0;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setPaletteOpen((open) => !open);
+        return;
+      }
+      const target = event.target as HTMLElement | null;
+      const typing =
+        target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable);
+      if (typing || paletteOpen || (!authUser && !demoMode)) return;
+
+      const key = event.key.toLowerCase();
+      if (chordPending) {
+        chordPending = false;
+        window.clearTimeout(chordTimer);
+        const map: Record<string, NavKey> = {
+          d: "Dashboard",
+          p: "Portfolio",
+          m: "Global markets",
+          r: "News intelligence",
+          w: "Watchlists",
+          a: "Alerts",
+          h: "System health",
+          s: "Settings",
+        };
+        if (map[key]) {
+          event.preventDefault();
+          setActive(map[key]);
+        }
+        return;
+      }
+      if (key === "g") {
+        chordPending = true;
+        chordTimer = window.setTimeout(() => {
+          chordPending = false;
+        }, 900);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.clearTimeout(chordTimer);
+    };
+  }, [authUser, demoMode, paletteOpen]);
 
   // Auth check
   useEffect(() => {
@@ -191,6 +277,11 @@ export default function Home() {
 
   const inspectStock = useCallback((symbol: string, name: string, purchasePrice?: number) => {
     setStockDetailsExpanded(false);
+    if (demoMode) {
+      setStockDetailsLoading(false);
+      setStockDetails(buildDemoStockDetails(symbol, name, purchasePrice));
+      return;
+    }
     setStockDetailsLoading(true);
     setStockDetails({ symbol, name, sector: "Other", status: "Loading…", purchase_price: purchasePrice ?? null });
     apiFetch<StockDetails>(`/stocks/dashboard?symbol=${encodeURIComponent(symbol)}`)
@@ -207,7 +298,7 @@ export default function Home() {
         setStockDetails({ symbol, name, sector: "Other", status: "Details unavailable", purchase_price: purchasePrice ?? null })
       )
       .finally(() => setStockDetailsLoading(false));
-  }, []);
+  }, [demoMode]);
 
   // Restore saved active page & handle URL query params
   useEffect(() => {
@@ -230,27 +321,57 @@ export default function Home() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authUser, inspectStock]);
 
+  const enterDemo = useCallback(() => {
+    setDemoMode(true);
+    setAuthUser(DEMO_USER);
+    setPortfolio(DEMO_PORTFOLIO);
+    setPortfolioError(null);
+    setPortfolioLoading(false);
+    setHistoryPoints(DEMO_HISTORY_BY_PERIOD[historyPeriod] || DEMO_HISTORY_BY_PERIOD["6mo"]);
+    setHistoryLoading(false);
+    setRiskMetrics(DEMO_RISK_METRICS);
+    setRiskLoading(false);
+    setTransactions(DEMO_TRANSACTIONS);
+    setWatchlists(DEMO_WATCHLISTS);
+    setWatchlistItems(DEMO_WATCHLIST_ITEMS);
+    setWatchlistQuotes(DEMO_WATCHLIST_QUOTES);
+    setMarketInstruments(DEMO_MARKETS);
+    setMarketsLoading(false);
+    setAlerts(DEMO_ALERTS);
+    setAlertsLoading(false);
+    setDeliveries(DEMO_DELIVERIES);
+    setActive("Dashboard");
+    notify("info", "Demo Sandbox active — illustrative sample data, zero backend writes.");
+  }, [historyPeriod, notify]);
+
   useEffect(() => {
-    if (authUser) {
+    if (authUser && !demoMode) {
       window.localStorage.setItem(`alphasage_active_page_${authUser.id}`, active);
     }
-  }, [active, authUser]);
+  }, [active, authUser, demoMode]);
 
   const loadPortfolio = useCallback(async (isRefresh = false) => {
+    if (demoMode) return;
     if (isRefresh) setPortfolioRefreshing(true);
     else setPortfolioLoading(true);
+    setPortfolioError(null);
     try {
       const data = await apiFetch<any>("/portfolio");
       setPortfolio(normalizePortfolio(data));
-    } catch {
+    } catch (err) {
       setPortfolio(null);
+      setPortfolioError(err instanceof Error ? err.message : "API unavailable");
     } finally {
       setPortfolioLoading(false);
       setPortfolioRefreshing(false);
     }
-  }, []);
+  }, [demoMode]);
 
   const loadHistory = useCallback(async (period: string) => {
+    if (demoMode) {
+      setHistoryPoints(DEMO_HISTORY_BY_PERIOD[period] || DEMO_HISTORY_BY_PERIOD["6mo"]);
+      return;
+    }
     setHistoryLoading(true);
     try {
       const data = await apiFetch<{ points: PortfolioHistoryPoint[] }>(
@@ -262,9 +383,10 @@ export default function Home() {
     } finally {
       setHistoryLoading(false);
     }
-  }, []);
+  }, [demoMode]);
 
   const loadRisk = useCallback(async () => {
+    if (demoMode) return;
     setRiskLoading(true);
     try {
       const data = await apiFetch<{ metrics: RiskMetric[] }>("/portfolio/risk");
@@ -274,17 +396,19 @@ export default function Home() {
     } finally {
       setRiskLoading(false);
     }
-  }, []);
+  }, [demoMode]);
 
   const loadTransactions = useCallback(async () => {
+    if (demoMode) return;
     try {
       setTransactions(await apiFetch<Transaction[]>("/portfolio/transactions"));
     } catch {
       setTransactions([]);
     }
-  }, []);
+  }, [demoMode]);
 
   const loadWatchlists = useCallback(async () => {
+    if (demoMode) return;
     try {
       const lists = await apiFetch<Watchlist[]>("/watchlists");
       setWatchlists(lists);
@@ -298,9 +422,10 @@ export default function Home() {
       setWatchlists([]);
       setWatchlistItems([]);
     }
-  }, []);
+  }, [demoMode]);
 
   const loadMarkets = useCallback(async () => {
+    if (demoMode) return;
     setMarketsLoading(true);
     try {
       setMarketInstruments(await apiFetch<MarketInstrument[]>("/market-overview"));
@@ -309,9 +434,10 @@ export default function Home() {
     } finally {
       setMarketsLoading(false);
     }
-  }, []);
+  }, [demoMode]);
 
   const loadAlerts = useCallback(async () => {
+    if (demoMode) return;
     setAlertsLoading(true);
     try {
       setAlerts(await apiFetch<AlertRule[]>("/alerts"));
@@ -320,9 +446,10 @@ export default function Home() {
     } finally {
       setAlertsLoading(false);
     }
-  }, []);
+  }, [demoMode]);
 
   const loadDeliveries = useCallback(async () => {
+    if (demoMode) return;
     setDeliveriesLoading(true);
     try {
       setDeliveries(await apiFetch<AlertDelivery[]>("/alerts/deliveries"));
@@ -331,11 +458,11 @@ export default function Home() {
     } finally {
       setDeliveriesLoading(false);
     }
-  }, []);
+  }, [demoMode]);
 
   // Load workspace data when authenticated
   useEffect(() => {
-    if (!authUser) return;
+    if (!authUser || demoMode) return;
     loadPortfolio();
     loadTransactions();
     loadWatchlists();
@@ -344,7 +471,7 @@ export default function Home() {
     loadDeliveries();
     const timer = window.setInterval(loadDeliveries, 30000);
     return () => window.clearInterval(timer);
-  }, [authUser, loadPortfolio, loadTransactions, loadWatchlists, loadMarkets, loadRisk, loadDeliveries]);
+  }, [authUser, demoMode, loadPortfolio, loadTransactions, loadWatchlists, loadMarkets, loadRisk, loadDeliveries]);
 
   useEffect(() => {
     if (!authUser) return;
@@ -352,10 +479,11 @@ export default function Home() {
   }, [authUser, historyPeriod, loadHistory]);
 
   useEffect(() => {
-    if (authUser && active === "Alerts") loadAlerts();
-  }, [authUser, active, loadAlerts]);
+    if (authUser && !demoMode && active === "Alerts") loadAlerts();
+  }, [authUser, demoMode, active, loadAlerts]);
 
   useEffect(() => {
+    if (demoMode) return;
     if (!watchlistItems.length) {
       setWatchlistQuotes({});
       return;
@@ -367,10 +495,15 @@ export default function Home() {
           .catch(() => ({ symbol: item.symbol, name: item.symbol, sector: "Other", status: "Unavailable" }))
       )
     ).then((quotes) => setWatchlistQuotes(Object.fromEntries(quotes.map((q) => [q.symbol, q]))));
-  }, [watchlistItems]);
+  }, [demoMode, watchlistItems]);
 
   const openMarketDetails = (instrument: MarketInstrument) => {
     setActive("Global markets");
+    if (demoMode) {
+      setSelectedMarketLoading(false);
+      setSelectedMarket(buildDemoStockDetails(instrument.symbol, instrument.name, instrument.price ?? undefined));
+      return;
+    }
     setSelectedMarketLoading(true);
     setSelectedMarket({ symbol: instrument.symbol, name: instrument.name, sector: instrument.region, status: "Loading…" });
     apiFetch<StockDetails>(`/stocks/dashboard?symbol=${encodeURIComponent(instrument.symbol)}`)
@@ -379,8 +512,44 @@ export default function Home() {
       .finally(() => setSelectedMarketLoading(false));
   };
 
-  // Portfolio handlers
+  // Portfolio handlers (Demo Mode mutates ONLY local React state — zero backend writes)
   const handleAddHolding = async (payload: { symbol: string; name: string; sector: string; quantity: number; avg_buy_price: number }) => {
+    if (demoMode) {
+      setPortfolio((prev) => {
+        if (!prev) return prev;
+        const invested = payload.quantity * payload.avg_buy_price;
+        const nextHoldings = [
+          ...prev.holdings.filter((h) => h.symbol !== payload.symbol),
+          {
+            ...payload,
+            current_price: payload.avg_buy_price,
+            invested_value: invested,
+            current_value: invested,
+            pnl: 0,
+            pnl_pct: 0,
+            price: `₹${payload.avg_buy_price.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`,
+            return: "0.00%",
+            tone: "positive" as const,
+            weight: "—",
+          },
+        ];
+        const total = nextHoldings.reduce((s, h) => s + (h.current_value ?? 0), 0);
+        return {
+          ...prev,
+          holdings: nextHoldings.map((h) => ({
+            ...h,
+            weight: total > 0 ? `${(((h.current_value ?? 0) / total) * 100).toFixed(1)}%` : "—",
+          })),
+          summary: {
+            ...prev.summary,
+            total_value: total,
+            holdings_count: nextHoldings.length,
+          },
+        };
+      });
+      notify("success", `${payload.symbol} added locally in Demo Sandbox.`);
+      return;
+    }
     try {
       const data = await apiFetch<any>("/portfolio/holdings", {
         method: "POST",
@@ -396,7 +565,22 @@ export default function Home() {
     }
   };
 
+  // Optimistic removal with automatic rollback on API failure
   const handleRemoveHolding = async (symbol: string) => {
+    const snapshot = portfolio;
+    setPortfolio((prev) =>
+      prev
+        ? {
+            ...prev,
+            holdings: prev.holdings.filter((h) => h.symbol !== symbol),
+            summary: { ...prev.summary, holdings_count: Math.max(0, (prev.holdings.length || 1) - 1) },
+          }
+        : prev
+    );
+    if (demoMode) {
+      notify("info", `Removed ${symbol} locally in Demo Sandbox.`);
+      return;
+    }
     try {
       const data = await apiFetch<any>(`/portfolio/holdings/${encodeURIComponent(symbol)}`, { method: "DELETE" });
       setPortfolio(normalizePortfolio(data));
@@ -404,13 +588,18 @@ export default function Home() {
       loadHistory(historyPeriod);
       notify("info", `Removed ${symbol}.`);
     } catch (err) {
-      notify("error", err instanceof Error ? err.message : "Unable to remove holding.");
+      setPortfolio(snapshot);
+      notify("error", err instanceof Error ? err.message : "Failed to remove — restored.");
     }
   };
 
   const handleImportCsv = async (
     imported: { symbol: string; name: string; sector: string; quantity: number; avg_buy_price: number; buy_date: string }[]
   ) => {
+    if (demoMode) {
+      notify("info", "CSV import is disabled in Demo Sandbox (no backend writes).");
+      return;
+    }
     try {
       const data = await apiFetch<any>("/portfolio/import", {
         method: "POST",
@@ -427,6 +616,11 @@ export default function Home() {
   };
 
   const handleAddTransaction = async (payload: { symbol: string; side: "BUY" | "SELL"; quantity: number; price: number; executed_at: string }) => {
+    if (demoMode) {
+      setTransactions((prev) => [{ id: `dtx-${Date.now()}`, ...payload }, ...prev]);
+      notify("success", `${payload.side} ${payload.symbol} logged locally in Demo Sandbox.`);
+      return;
+    }
     try {
       await apiFetch("/portfolio/transactions", { method: "POST", body: JSON.stringify(payload) });
       await Promise.all([loadPortfolio(true), loadTransactions(), loadRisk(), loadHistory(historyPeriod)]);
@@ -437,17 +631,28 @@ export default function Home() {
   };
 
   const handleRemoveTransaction = async (id: string) => {
+    const snapshot = transactions;
+    setTransactions((prev) => prev.filter((t) => t.id !== id));
+    if (demoMode) {
+      notify("info", "Transaction removed locally in Demo Sandbox.");
+      return;
+    }
     try {
       await apiFetch(`/portfolio/transactions/${encodeURIComponent(id)}`, { method: "DELETE" });
-      setTransactions((prev) => prev.filter((t) => t.id !== id));
       notify("info", "Transaction removed.");
     } catch (err) {
-      notify("error", err instanceof Error ? err.message : "Unable to remove transaction.");
+      setTransactions(snapshot);
+      notify("error", err instanceof Error ? err.message : "Failed to remove — restored.");
     }
   };
 
   // Watchlist handlers
   const handleCreateWatchlist = async (name: string) => {
+    if (demoMode) {
+      setWatchlists((prev) => [...prev, { id: `dwl-${Date.now()}`, name }]);
+      notify("success", `Watchlist "${name}" created locally in Demo Sandbox.`);
+      return;
+    }
     try {
       const created = await apiFetch<Watchlist>("/watchlists", { method: "POST", body: JSON.stringify({ name }) });
       setWatchlists((prev) => [...prev, created]);
@@ -458,6 +663,19 @@ export default function Home() {
   };
 
   const handleAddWatchlistSymbol = async (symbol: string) => {
+    if (demoMode) {
+      if (watchlistItems.some((i) => i.symbol === symbol)) {
+        notify("info", `${symbol} is already in your demo watchlist.`);
+        return;
+      }
+      setWatchlistItems((prev) => [...prev, { id: `dwli-${Date.now()}`, symbol, created_at: new Date().toISOString() }]);
+      setWatchlistQuotes((prev) => ({
+        ...prev,
+        [symbol]: prev[symbol] || { symbol, name: symbol, sector: "Other", price: 1450, change_pct: 0.85, status: "Illustrative sample" },
+      }));
+      notify("success", `${symbol} added locally in Demo Sandbox.`);
+      return;
+    }
     const wl = watchlists[0];
     if (!wl) {
       notify("info", "Create a watchlist first.");
@@ -476,18 +694,28 @@ export default function Home() {
   };
 
   const handleRemoveWatchlistSymbol = async (symbol: string) => {
+    const snapshot = watchlistItems;
+    setWatchlistItems((prev) => prev.filter((i) => i.symbol !== symbol));
+    if (demoMode) {
+      notify("info", `Removed ${symbol} locally in Demo Sandbox.`);
+      return;
+    }
     const wl = watchlists[0];
     if (!wl) return;
     try {
       await apiFetch(`/watchlists/${wl.id}/items/${encodeURIComponent(symbol)}`, { method: "DELETE" });
-      setWatchlistItems((prev) => prev.filter((i) => i.symbol !== symbol));
       notify("info", `Removed ${symbol} from watchlist.`);
     } catch (err) {
-      notify("error", err instanceof Error ? err.message : "Unable to remove symbol.");
+      setWatchlistItems(snapshot);
+      notify("error", err instanceof Error ? err.message : "Failed to remove — restored.");
     }
   };
 
   const handleRefreshWatchlists = async () => {
+    if (demoMode) {
+      notify("info", "Demo quotes are illustrative sample values.");
+      return;
+    }
     setWatchlistRefreshing(true);
     try {
       const refreshed = await Promise.all(
@@ -506,6 +734,11 @@ export default function Home() {
 
   // Alert handlers
   const handleCreateAlert = async (payload: { symbol: string; rule: AlertRule["rule"]; threshold: number; cooldown_minutes: number }) => {
+    if (demoMode) {
+      setAlerts((prev) => [{ id: `da-${Date.now()}`, ...payload, active: true, last_triggered_at: null }, ...prev]);
+      notify("success", `Alert created locally for ${payload.symbol} (Demo Sandbox).`);
+      return;
+    }
     try {
       const created = await apiFetch<AlertRule>("/alerts", { method: "POST", body: JSON.stringify(payload) });
       setAlerts((prev) => [created, ...prev]);
@@ -516,6 +749,10 @@ export default function Home() {
   };
 
   const handleEvaluateAlerts = async () => {
+    if (demoMode) {
+      notify("info", `${alerts.length} demo rule(s) evaluated locally (no emails sent).`);
+      return;
+    }
     try {
       const data = await apiFetch<{ results?: { status: string; message?: string }[] }>("/alerts/evaluate", { method: "POST" });
       const triggered = (data.results || []).filter((r) => r.status === "sent" || r.status === "evaluated");
@@ -530,12 +767,18 @@ export default function Home() {
   };
 
   const handleRemoveAlert = async (id: string) => {
+    const snapshot = alerts;
+    setAlerts((prev) => prev.filter((a) => a.id !== id));
+    if (demoMode) {
+      notify("info", "Alert deleted locally in Demo Sandbox.");
+      return;
+    }
     try {
       await apiFetch(`/alerts/${encodeURIComponent(id)}`, { method: "DELETE" });
-      setAlerts((prev) => prev.filter((a) => a.id !== id));
       notify("info", "Alert deleted.");
     } catch (err) {
-      notify("error", err instanceof Error ? err.message : "Unable to remove alert.");
+      setAlerts(snapshot);
+      notify("error", err instanceof Error ? err.message : "Failed to delete — restored.");
     }
   };
 
@@ -634,10 +877,15 @@ export default function Home() {
   };
 
   const signOut = async () => {
-    await apiFetch("/auth/logout", { method: "POST" }).catch(() => undefined);
+    if (!demoMode) {
+      await apiFetch("/auth/logout", { method: "POST" }).catch(() => undefined);
+    }
+    setDemoMode(false);
     setAuthUser(null);
     setPortfolio(null);
     setStockDetails(null);
+    setSelectedMarket(null);
+    setPortfolioError(null);
   };
 
   if (!authChecked) {
@@ -680,6 +928,7 @@ export default function Home() {
           onGoogle={() => {
             window.location.assign(`${getApiBase()}/auth/google/start`);
           }}
+          onEnterDemo={enterDemo}
         />
       </MotionConfig>
     );
@@ -740,27 +989,52 @@ export default function Home() {
 
           <div className="sidebar-spacer" />
 
-          <div className="early-access">
-            <div className="eyebrow">
-              <Sparkles size={12} /> Research Edge
+          <div className="early-access" style={{ display: waitlistDismissed ? "none" : undefined }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <div className="eyebrow">
+                <Sparkles size={12} /> Early Access
+              </div>
+              <button
+                type="button"
+                aria-label="Dismiss early access card"
+                onClick={() => {
+                  setWaitlistDismissed(true);
+                  localStorage.setItem("alphasage.waitlistDismissed", "true");
+                }}
+                style={{ border: 0, background: "transparent", color: "var(--muted)", padding: 0 }}
+              >
+                <X size={13} />
+              </button>
             </div>
-            <strong>Source-linked AI</strong>
-            <p>Ask questions strictly over your saved filings and market headlines.</p>
-            <button className="text-link-inline" onClick={() => setActive("News intelligence")}>
-              Open AI supervisor →
+            <strong>Pro Alerts &amp; Deep-Dives</strong>
+            <p>Vote on what we ship next — unlimited AI, smart alerts, or risk exports.</p>
+            <button className="text-link-inline" onClick={() => setWaitlistOpen(true)}>
+              Join waitlist →
             </button>
           </div>
 
+          <button
+            type="button"
+            className="sidebar-feedback-btn"
+            onClick={() => setFeedbackOpen(true)}
+          >
+            <MessageSquarePlus size={15} /> Send feedback
+          </button>
+
           <div className="guest-card">
             <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 600 }}>
-              <span className="status-dot" />
+              <span className="status-dot" style={demoMode ? { background: "var(--warning)" } : undefined} />
               <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                {effectiveName}
+                {demoMode ? "Demo Sandbox" : effectiveName}
               </span>
             </div>
-            <p>Session synced securely with FastAPI backend.</p>
+            <p>
+              {demoMode
+                ? "Illustrative sample data only. Changes stay local and never touch the DB."
+                : "Session synced securely with FastAPI backend."}
+            </p>
             <button className="text-link-inline" onClick={signOut}>
-              <LogOut size={13} /> Sign out
+              <LogOut size={13} /> {demoMode ? "Exit demo / Sign in" : "Sign out"}
             </button>
           </div>
         </aside>
@@ -798,6 +1072,16 @@ export default function Home() {
                 </div>
                 {renderNavList("mobile")}
                 <div className="sidebar-spacer" />
+                <button
+                  type="button"
+                  className="sidebar-feedback-btn"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    setFeedbackOpen(true);
+                  }}
+                >
+                  <MessageSquarePlus size={15} /> Send feedback
+                </button>
                 <div className="guest-card">
                   <strong>{effectiveName}</strong>
                   <p>Secure session active</p>
@@ -828,6 +1112,16 @@ export default function Home() {
             </div>
 
             <div className="top-actions">
+              <button
+                className="cmd-trigger"
+                onClick={() => setPaletteOpen(true)}
+                aria-label="Open command palette"
+              >
+                <Command size={13} />
+                <span className="hide-mobile">Search…</span>
+                <kbd className="palette-kbd hide-mobile">Ctrl K</kbd>
+              </button>
+
               <button
                 className="icon-button"
                 onClick={toggleTheme}
@@ -906,6 +1200,20 @@ export default function Home() {
             </div>
           </header>
 
+          {demoMode && (
+            <div className="demo-banner" role="status">
+              <div style={{ display: "flex", alignItems: "center", gap: 9, flexWrap: "wrap" }}>
+                <span className="demo-pill">DEMO SANDBOX</span>
+                <span>
+                  Illustrative sample data only — zero backend or DB writes. For educational &amp; portfolio research purposes only — not SEBI-registered investment advice.
+                </span>
+              </div>
+              <button className="secondary compact" onClick={signOut}>
+                Sign in / Exit demo
+              </button>
+            </div>
+          )}
+
           <AnimatePresence mode="wait">
             <motion.div
               key={active}
@@ -946,6 +1254,8 @@ export default function Home() {
                   historyPeriod={historyPeriod}
                   historyLoading={historyLoading}
                   currency={preferences.currency}
+                  error={portfolioError}
+                  demoMode={demoMode}
                   onHistoryPeriodChange={setHistoryPeriod}
                   onRefresh={() => {
                     loadPortfolio(true);
@@ -1003,13 +1313,16 @@ export default function Home() {
                   onRemove={handleRemoveAlert}
                 />
               )}
-              {active === "News intelligence" && <ResearchView notify={notify} />}
+              {active === "News intelligence" && <ResearchView notify={notify} demoMode={demoMode} />}
               {active === "Scanner" && (
                 <ScannerView onInspectStock={(symbol, name) => inspectStock(symbol, name)} />
               )}
               {active === "Blog" && <BlogView />}
               {active === "Data coverage" && <DataCoverageView />}
-              {active === "Pricing" && <PricingView onNotify={notify} />}
+              {active === "System health" && <SystemHealthView demoMode={demoMode} />}
+              {active === "Pricing" && (
+                <PricingView onNotify={notify} onOpenWaitlist={() => setWaitlistOpen(true)} />
+              )}
               {active === "Settings" && (
                 <SettingsView
                   preferences={preferences}
@@ -1019,6 +1332,20 @@ export default function Home() {
               )}
             </motion.div>
           </AnimatePresence>
+
+          <footer className="app-footer">
+            <span>
+              For educational &amp; portfolio research purposes only — not SEBI-registered investment advice.
+            </span>
+            <div style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
+              <button className="text-link-inline" onClick={() => setFeedbackOpen(true)}>
+                Send feedback
+              </button>
+              <button className="text-link-inline" onClick={() => setWaitlistOpen(true)}>
+                Early access waitlist
+              </button>
+            </div>
+          </footer>
         </section>
 
         <StockPreviewDrawer
@@ -1030,6 +1357,33 @@ export default function Home() {
             setStockDetails(null);
             setStockDetailsExpanded(false);
           }}
+        />
+
+        <CommandPalette
+          open={paletteOpen}
+          onClose={() => setPaletteOpen(false)}
+          onNavigate={setActive}
+          onToggleTheme={toggleTheme}
+          theme={preferences.theme}
+          onInspectStock={(symbol, name) => inspectStock(symbol, name)}
+          onOpenFeedback={() => setFeedbackOpen(true)}
+          onOpenWaitlist={() => setWaitlistOpen(true)}
+        />
+
+        <FeedbackModal
+          open={feedbackOpen}
+          activePage={active}
+          externalUrl={externalFeedbackUrl}
+          demoMode={demoMode}
+          onClose={() => setFeedbackOpen(false)}
+          onNotify={notify}
+        />
+
+        <WaitlistModal
+          open={waitlistOpen}
+          demoMode={demoMode}
+          onClose={() => setWaitlistOpen(false)}
+          onNotify={notify}
         />
       </main>
     </MotionConfig>

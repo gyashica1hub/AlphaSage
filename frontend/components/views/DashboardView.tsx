@@ -70,7 +70,7 @@ export function DashboardView({
         <div className="disclaimer">
           <ShieldCheck size={16} />
           <span>
-            <strong>Research workspace.</strong> Quotes may be delayed or unavailable depending on provider coverage. Not financial advice.
+            <strong>For educational &amp; portfolio research purposes only — not SEBI-registered investment advice.</strong> Quotes may be delayed or unavailable depending on provider coverage.
           </span>
         </div>
       </FadeIn>

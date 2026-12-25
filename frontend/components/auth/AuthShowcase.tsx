@@ -1,7 +1,7 @@
 "use client";
 
 import { motion, useMotionValue, useSpring, useTransform } from "framer-motion";
-import { ArrowRight, ShieldCheck, Sparkles, TrendingUp } from "lucide-react";
+import { ArrowRight, Play, ShieldCheck, Sparkles, TrendingUp } from "lucide-react";
 import { AuroraBackdrop, EASE_PREMIUM } from "../ui/MotionPrimitives";
 
 export function AuthShowcase({
@@ -25,6 +25,7 @@ export function AuthShowcase({
   onOtpSubmit,
   onVerifyEmail,
   onGoogle,
+  onEnterDemo,
 }: {
   mode: "login" | "register";
   form: { email: string; password: string; display_name: string };
@@ -46,6 +47,7 @@ export function AuthShowcase({
   onOtpSubmit: () => void;
   onVerifyEmail: () => void;
   onGoogle: () => void;
+  onEnterDemo: () => void;
 }) {
   const mouseX = useMotionValue(0);
   const mouseY = useMotionValue(0);
@@ -105,6 +107,20 @@ export function AuthShowcase({
           Unify Indian and US equity tracking, historical risk analytics, cited AI
           research, and real-time price alerts in one calm, institutional-grade workspace.
         </motion.p>
+
+        <motion.div
+          style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}
+          initial={{ opacity: 0, y: 16 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.6, delay: 0.2, ease: EASE_PREMIUM }}
+        >
+          <button type="button" className="demo-cta-button" onClick={onEnterDemo}>
+            <Play size={15} /> Explore live demo — no sign-up
+          </button>
+          <span className="muted" style={{ fontSize: 12 }}>
+            Preloaded sample portfolio, risk &amp; cited AI
+          </span>
+        </motion.div>
 
         <motion.div
           className="auth-stats-strip"
@@ -339,6 +355,14 @@ export function AuthShowcase({
 
         {error && <p className="auth-error">{error}</p>}
         {notice && <p className="auth-notice">{notice}</p>}
+        <button
+          type="button"
+          className="secondary"
+          style={{ width: "100%", marginTop: 14 }}
+          onClick={onEnterDemo}
+        >
+          <Play size={14} /> Try interactive demo sandbox
+        </button>
         <small className="auth-footnote" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
           <ShieldCheck size={13} /> Protected with Argon2 &amp; signed HTTP-only sessions
         </small>

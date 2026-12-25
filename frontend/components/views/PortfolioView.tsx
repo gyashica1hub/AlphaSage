@@ -26,6 +26,7 @@ import {
   StaggerItem,
 } from "../ui/MotionPrimitives";
 import { PortfolioChart } from "../ui/PortfolioChart";
+import { SectorDonutChart } from "../ui/SectorDonutChart";
 import { StockSearchField } from "../ui/StockSearchField";
 
 export function PortfolioView({
@@ -42,6 +43,8 @@ export function PortfolioView({
   historyPeriod,
   historyLoading,
   currency,
+  error,
+  demoMode,
   onHistoryPeriodChange,
   onRefresh,
   onAddHolding,
@@ -69,6 +72,8 @@ export function PortfolioView({
   historyPeriod: string;
   historyLoading: boolean;
   currency: string;
+  error?: string | null;
+  demoMode?: boolean;
   onHistoryPeriodChange: (period: string) => void;
   onRefresh: () => void;
   onAddHolding: (payload: { symbol: string; name: string; sector: string; quantity: number; avg_buy_price: number }) => Promise<void>;
@@ -218,7 +223,7 @@ export function PortfolioView({
         <div className="disclaimer">
           <ShieldCheck size={16} />
           <span>
-            <strong>Research tool only.</strong> Quotes may be delayed or incomplete. Not financial advice.
+            <strong>For educational &amp; portfolio research purposes only — not SEBI-registered investment advice.</strong> Quotes may be delayed or incomplete.
           </span>
           <button onClick={() => onNavigate("Data coverage")}>Learn more</button>
         </div>
@@ -286,7 +291,14 @@ export function PortfolioView({
         <StaggerItem>
           <SpotlightCard className="metric-card">
             <span>Total value</span>
-            {loading ? (
+            {error && !loading && !demoMode ? (
+            <div className="activity-empty" style={{ margin: 16, display: "grid", gap: 10, justifyItems: "center" }}>
+              <span>Could not reach the portfolio API ({error}).</span>
+              <button className="secondary compact" onClick={onRefresh}>
+                <RefreshCw size={14} /> Retry connection
+              </button>
+            </div>
+          ) : loading ? (
               <Skeleton height={28} width="72%" />
             ) : (
               <strong>
@@ -299,7 +311,14 @@ export function PortfolioView({
         <StaggerItem>
           <SpotlightCard className="metric-card">
             <span>Total gain / loss</span>
-            {loading ? (
+            {error && !loading && !demoMode ? (
+            <div className="activity-empty" style={{ margin: 16, display: "grid", gap: 10, justifyItems: "center" }}>
+              <span>Could not reach the portfolio API ({error}).</span>
+              <button className="secondary compact" onClick={onRefresh}>
+                <RefreshCw size={14} /> Retry connection
+              </button>
+            </div>
+          ) : loading ? (
               <Skeleton height={28} width="64%" />
             ) : (
               <strong className={pnlTone}>
@@ -315,7 +334,14 @@ export function PortfolioView({
         <StaggerItem>
           <SpotlightCard className="metric-card">
             <span>Portfolio return</span>
-            {loading ? (
+            {error && !loading && !demoMode ? (
+            <div className="activity-empty" style={{ margin: 16, display: "grid", gap: 10, justifyItems: "center" }}>
+              <span>Could not reach the portfolio API ({error}).</span>
+              <button className="secondary compact" onClick={onRefresh}>
+                <RefreshCw size={14} /> Retry connection
+              </button>
+            </div>
+          ) : loading ? (
               <Skeleton height={28} width="54%" />
             ) : (
               <strong className={retTone}>
@@ -374,6 +400,15 @@ export function PortfolioView({
         loading={historyLoading}
         currency={currency}
       />
+
+      {holdings.length > 0 && (
+        <SectorDonutChart
+          holdings={holdings}
+          activeSector={sectorFilter}
+          onSelectSector={setSectorFilter}
+          currency={currency}
+        />
+      )}
 
       <ScrollReveal className="activity-section">
         <div className="section-heading activity-heading">
@@ -445,7 +480,14 @@ export function PortfolioView({
             <span>Allocation</span>
             <span />
           </div>
-          {loading ? (
+          {error && !loading && !demoMode ? (
+            <div className="activity-empty" style={{ margin: 16, display: "grid", gap: 10, justifyItems: "center" }}>
+              <span>Could not reach the portfolio API ({error}).</span>
+              <button className="secondary compact" onClick={onRefresh}>
+                <RefreshCw size={14} /> Retry connection
+              </button>
+            </div>
+          ) : loading ? (
             <div style={{ padding: 20, display: "grid", gap: 12 }}>
               {[0, 1, 2].map((i) => (
                 <Skeleton key={i} height={44} />

@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { BookOpen, ExternalLink, FileText, NotebookPen, RefreshCw, Search, ShieldCheck, Sparkles, Trash2, X } from "lucide-react";
 import type { NewsArticle, ResearchDocument, ResearchNote, ResearchResult, SupervisorAnalysis } from "../../lib/types";
 import { apiFetch } from "../../lib/api";
+import { DEMO_DOCUMENTS, DEMO_NEWS, DEMO_NOTES, DEMO_SUPERVISOR_SAMPLE } from "../../lib/demoData";
 import { EASE_PREMIUM, FadeIn, ModalShell, SpotlightCard } from "../ui/MotionPrimitives";
 
 const BEGINNER_GUIDES: Record<string, { summary: string; paragraphs: string[] }> = {
@@ -34,8 +35,10 @@ const BEGINNER_GUIDES: Record<string, { summary: string; paragraphs: string[] }>
 
 export function ResearchView({
   notify,
+  demoMode = false,
 }: {
   notify: (tone: "success" | "error" | "info", text: string) => void;
+  demoMode?: boolean;
 }) {
   const [tab, setTab] = useState<"news" | "library" | "ai" | "notes">("news");
   const [articles, setArticles] = useState<NewsArticle[]>([]);
@@ -64,6 +67,16 @@ export function ResearchView({
   const [noteForm, setNoteForm] = useState({ symbol: "", body: "" });
 
   const loadNews = (query = newsQuery) => {
+    if (demoMode) {
+      const q = query.trim().toLowerCase();
+      const filtered =
+        !q || q === "indian stock market"
+          ? DEMO_NEWS
+          : DEMO_NEWS.filter((a) => `${a.title} ${a.description || ""}`.toLowerCase().includes(q));
+      setArticles(filtered.length ? filtered : DEMO_NEWS);
+      setNewsStatus("Illustrative demo headlines");
+      return;
+    }
     setNewsLoading(true);
     setNewsStatus("Loading headlines…");
     apiFetch<{ articles: NewsArticle[]; status: string }>(`/news?query=${encodeURIComponent(query)}`)
@@ -79,12 +92,20 @@ export function ResearchView({
   };
 
   const loadDocuments = () => {
+    if (demoMode) {
+      setDocuments(DEMO_DOCUMENTS);
+      return;
+    }
     apiFetch<ResearchDocument[]>("/research/documents")
       .then(setDocuments)
       .catch(() => setDocuments([]));
   };
 
   const loadNotes = () => {
+    if (demoMode) {
+      setNotes(DEMO_NOTES);
+      return;
+    }
     apiFetch<ResearchNote[]>("/notes")
       .then(setNotes)
       .catch(() => setNotes([]));
@@ -94,10 +115,31 @@ export function ResearchView({
     loadNews("Indian stock market");
     loadDocuments();
     loadNotes();
+    if (demoMode) setAiResult(DEMO_SUPERVISOR_SAMPLE);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [demoMode]);
 
   const saveArticle = (article: NewsArticle) => {
+    if (demoMode) {
+      setSavedUrls((prev) => (prev.includes(article.url) ? prev : [...prev, article.url]));
+      setDocuments((prev) =>
+        prev.some((d) => d.source_url === article.url)
+          ? prev
+          : [
+              {
+                id: `ddoc-${Date.now()}`,
+                symbol: null,
+                source_url: article.url,
+                source_title: article.title,
+                content_hash: "demo-local-hash",
+                created_at: new Date().toISOString(),
+              },
+              ...prev,
+            ]
+      );
+      notify("success", "Saved locally in Demo Sandbox (no backend write).");
+      return;
+    }
     apiFetch<{ already_saved?: boolean }>("/research/save-news", {
       method: "POST",
       body: JSON.stringify(article),
@@ -115,6 +157,22 @@ export function ResearchView({
       notify("error", "Add a title, URL, and at least 20 characters of source text.");
       return;
     }
+    if (demoMode) {
+      setDocuments((prev) => [
+        {
+          id: `ddoc-${Date.now()}`,
+          symbol: docForm.symbol.trim().toUpperCase() || null,
+          source_url: docForm.source_url.trim(),
+          source_title: docForm.source_title.trim(),
+          content_hash: "demo-local-hash",
+          created_at: new Date().toISOString(),
+        },
+        ...prev,
+      ]);
+      setDocForm({ symbol: "", source_title: "", source_url: "", content: "" });
+      notify("success", "Added locally in Demo Sandbox (no backend write).");
+      return;
+    }
     apiFetch<ResearchDocument>("/research/documents", {
       method: "POST",
       body: JSON.stringify({ ...docForm, symbol: docForm.symbol.trim().toUpperCase() || null }),
@@ -129,6 +187,20 @@ export function ResearchView({
 
   const runSearch = () => {
     if (!searchQuery.trim()) return;
+    if (demoMode) {
+      const q = searchQuery.trim().toLowerCase();
+      setSearchResults(
+        documents
+          .filter((d) => `${d.source_title} ${d.symbol || ""}`.toLowerCase().includes(q) || q.length < 4)
+          .map((d, i) => ({
+            score: Number((0.92 - i * 0.14).toFixed(2)),
+            symbol: d.symbol,
+            citation: { document_id: d.id, title: d.source_title, url: d.source_url },
+            excerpt: "Illustrative excerpt matched locally from your demo source library.",
+          }))
+      );
+      return;
+    }
     setSearching(true);
     apiFetch<{ results: ResearchResult[] }>(`/research/search?query=${encodeURIComponent(searchQuery)}`)
       .then((data) => setSearchResults(data.results || []))
@@ -139,6 +211,11 @@ export function ResearchView({
   const runAiSupervisor = () => {
     if (aiQuestion.trim().length < 3) {
       notify("error", "Enter a research question (at least 3 characters).");
+      return;
+    }
+    if (demoMode) {
+      setAiResult({ ...DEMO_SUPERVISOR_SAMPLE, question: aiQuestion.trim() });
+      notify("info", "Illustrative Demo Sandbox analysis displayed.");
       return;
     }
     setAiLoading(true);
@@ -159,6 +236,20 @@ export function ResearchView({
 
   const addNote = () => {
     if (!noteForm.body.trim()) return;
+    if (demoMode) {
+      setNotes((prev) => [
+        {
+          id: `dn-${Date.now()}`,
+          symbol: noteForm.symbol.trim().toUpperCase() || null,
+          body: noteForm.body.trim(),
+          created_at: new Date().toISOString(),
+        },
+        ...prev,
+      ]);
+      setNoteForm({ symbol: "", body: "" });
+      notify("success", "Note saved locally in Demo Sandbox.");
+      return;
+    }
     apiFetch<ResearchNote>("/notes", {
       method: "POST",
       body: JSON.stringify({
@@ -175,9 +266,13 @@ export function ResearchView({
   };
 
   const removeNote = (id: string) => {
-    apiFetch(`/notes/${encodeURIComponent(id)}`, { method: "DELETE" })
-      .then(() => setNotes((prev) => prev.filter((n) => n.id !== id)))
-      .catch((err) => notify("error", err.message));
+    const previous = notes;
+    setNotes((prev) => prev.filter((n) => n.id !== id));
+    if (demoMode) return;
+    apiFetch(`/notes/${encodeURIComponent(id)}`, { method: "DELETE" }).catch((err) => {
+      setNotes(previous);
+      notify("error", err.message);
+    });
   };
 
   const tabs: { id: typeof tab; label: string; icon: typeof Sparkles }[] = [
@@ -205,7 +300,7 @@ export function ResearchView({
       <div className="disclaimer">
         <ShieldCheck size={16} />
         <span>
-          <strong>Citation-first workspace.</strong> The AI supervisor reasons strictly over your saved sources—never inventing facts.
+          <strong>For educational &amp; portfolio research purposes only — not SEBI-registered investment advice.</strong> The AI supervisor summarizes cited sources you save.
         </span>
       </div>
 
@@ -467,6 +562,9 @@ export function ResearchView({
                   <strong>Status: {aiResult.status}</strong>
                   <span>Evidence valid: {aiResult.evidence_valid ? "Yes" : "Needs sources"}</span>
                 </div>
+                <p className="muted" style={{ margin: 0, fontSize: 11.5 }}>
+                  For educational &amp; portfolio research purposes only — not SEBI-registered investment advice.
+                </p>
                 {aiResult.outputs.map((out) => (
                   <article className="agent-output-card" key={out.agent}>
                     <header>

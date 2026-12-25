@@ -1,264 +1,123 @@
 # AlphaSage
 
 <p align="center">
-  <strong>AI-Powered Investment Intelligence</strong><br>
-  Research smarter. Understand risk. Make informed decisions.
+  <strong>AI-Powered Investment Intelligence for Indian (NSE/BSE) &amp; US Equities</strong><br>
+  Portfolio analytics, historical risk, cited research agents, and real-time alerts in one multi-tenant workspace.
 </p>
 
 <p align="center">
   <a href="https://github.com/gyashica1hub/AlphaSage/actions"><img src="https://github.com/gyashica1hub/AlphaSage/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <img src="https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white" alt="Python">
-  <img src="https://img.shields.io/badge/Interface-Streamlit-FF4B4B?logo=streamlit&logoColor=white" alt="Streamlit">
-  <img src="https://img.shields.io/badge/License-Educational-lightgrey" alt="License">
+  <img src="https://img.shields.io/badge/Next.js-15.5-000000?logo=next.js&logoColor=white" alt="Next.js">
+  <img src="https://img.shields.io/badge/FastAPI-Python_3.11+-009688?logo=fastapi&logoColor=white" alt="FastAPI">
+  <img src="https://img.shields.io/badge/Framer_Motion-60fps-FF0080" alt="Framer Motion">
+  <img src="https://img.shields.io/badge/Deploy-AWS_Docker_Compose-232F3E?logo=amazonaws&logoColor=white" alt="AWS">
 </p>
 
-## Overview
+> **Live Demo:** `https://your-alphasage-domain.com` *(update after AWS launch — see [DEPLOY_AWS.md](DEPLOY_AWS.md))*
+> Click **"Explore live demo — no sign-up"** on the landing screen to explore a preloaded, strictly client-side sandbox portfolio (zero backend writes).
 
-AlphaSage is a modern investment research and portfolio intelligence platform for investors who want a clearer understanding of market movements, portfolio performance, financial news, and model-driven insights.
+---
 
-The platform brings market data, portfolio analytics, sentiment analysis, machine learning forecasts, model evaluation, and explainability into a single professional workspace.
+## Why This Project Stands Out
 
-AlphaSage is designed with a modular architecture so that the initial research dashboard can evolve into a secure, multi-user investment intelligence product.
+- **Zero-Signup Interactive Demo Sandbox** — Try the full dashboard, sector donut filtering, candlestick charts, risk metrics, alerts, and cited AI supervisor in 5 seconds without creating an account.
+- **Command Palette (`Ctrl+K` / `⌘K`) & Keyboard Navigation** — Instant view switching (`g d`, `g p`, `g m`, `g r`, `g w`, `g a`, `g h`, `g s`), theme toggling, and ticker lookup.
+- **Live System Health & Architecture View** — Exposes safe, non-sensitive runtime telemetry (`GET /health`, client-measured round-trip latency, 2-tier cache hit rate, upstream fallback status).
+- **Source-Aware Market Data Chain** — Ordered failover across **Indian API → Finnhub → Yahoo Finance** with in-memory + persistent SQLite caching; unavailable quotes are never fabricated.
+- **Bounded Citation-First AI Supervisor** — Parallel Research & Risk agents ([src/agent_analysis.py](src/agent_analysis.py)) with tool allowlisting, timeouts, retries, and URL citation validation.
+- **Multi-Tenant Security & Isolation** — Argon2 password hashing, HTTP-only signed session cookies, OTP email verification/reset, Google OAuth, and 4 dedicated tenant-isolation test suites.
 
-## Repository status
+---
 
-This repository contains the active AlphaSage prototype and its Next.js/FastAPI web foundation. A separate `stocksense-ai` directory is not present in the current workspace. The prototype should be preserved locally as a reference before major domain changes:
+## System Architecture
 
-    git checkout -b prototype-reference
-    git checkout master
+```mermaid
+flowchart LR
+    U["Browser (Desktop / Mobile)"] -->|HTTPS :443| C["Caddy Reverse Proxy\n(Auto Let's Encrypt TLS + zstd/gzip)"]
+    C -->|"/*"| FE["Next.js 15 Standalone\nReact 19 + Framer Motion"]
+    C -->|"/api/*, /health"| API["FastAPI Backend\n(requirements-api.txt)"]
+    API --> AUTH["Auth & Tenant Guard\n(Argon2 + HTTP-only Cookies)"]
+    API --> MD["3-Tier Market Data Service\n(RAM + SQLite Cache)"]
+    MD --> P1["Indian API"]
+    MD --> P2["Finnhub"]
+    MD --> P3["Yahoo Finance"]
+    API --> AI["Bounded AI Supervisor\n(Citation-Gated Research)"]
+    API --> DB[("SQLite Volume\n(SQLAlchemy + Alembic)")]
+```
 
-The repository does not commit credentials, local databases, provider responses, or fabricated market/news data. When a provider is unavailable, the product reports the data as unavailable rather than inventing values.
+---
 
-## Core capabilities
+## Tech Stack
 
-### Portfolio intelligence
-
-- Portfolio value and invested-capital overview
-- Current profit and loss calculations
-- Position-level performance
-- Portfolio allocation visualization
-- Historical portfolio performance
-- Add and remove holdings
-- Development portfolio import
-- SQLite-backed portfolio foundation
-
-### Market analysis
-
-- Historical OHLCV data
-- Latest available market prices
-- Interactive Plotly charts
-- Candlestick visualization
-- Multi-stock performance comparison
-- Market-data availability indicators
-- Optional Zerodha Kite Connect holdings integration
-
-### Artificial intelligence and machine learning
-
-- News headline sentiment analysis
-- LSTM-based next-price forecasting
-- Moving-average baseline fallback
-- Saved model and scaler support
-- RMSE and MAE evaluation
-- Basic strategy-versus-buy-and-hold comparison
-- Approximate feature attribution using a Random Forest surrogate and SHAP
-
-### User experience
-
-- Professional fintech-inspired interface
-- Light and dark themes
-- Responsive dashboard layout
-- Interactive portfolio charts
-- Clear unavailable-data handling
-- Docker-based local execution
-
-## Engineering approach
-
-AlphaSage separates market-data access, portfolio calculations, sentiment analysis, prediction, explainability, alerts, and database utilities into independent modules.
-
-The current application uses Streamlit as the user interface and SQLite for local persistence. The data and service boundaries are intentionally modular to support future API-based deployment, stronger authentication, background processing, and scalable storage without discarding the research logic already implemented.
-
-## System design
-
-    User interface
-        |
-        v
-    Streamlit application
-        |
-        +-- Portfolio services
-        +-- Market-data services
-        +-- Sentiment analysis
-        +-- Prediction and evaluation
-        +-- Explainability
-        +-- Alert evaluation
-        |
-        +-- SQLite development database
-        +-- External market and news providers
-
-The system is designed around provider adapters so market-data and news sources can be replaced without rewriting the dashboard and analytical modules.
-
-## Technology stack
-
-| Layer | Technology |
+| Layer | Technologies |
 |---|---|
-| Language | Python |
-| User interface | Streamlit |
-| Data analysis | Pandas, NumPy |
-| Visualization | Plotly |
-| Market data | yfinance |
-| News sentiment | TextBlob, optional NewsAPI |
-| Forecasting | TensorFlow/Keras LSTM |
-| Explainability | SHAP with a Random Forest surrogate |
-| Portfolio integration | Zerodha Kite Connect adapter |
-| Local persistence | SQLite |
-| Containerization | Docker, Docker Compose |
-| Continuous integration | GitHub Actions |
+| **Frontend** | Next.js 15.5 (`standalone`), React 19, TypeScript, Framer Motion, Lucide Icons, `DM Mono` + `Manrope` |
+| **Backend** | FastAPI, Uvicorn, Pydantic, SQLAlchemy 2, Alembic, SQLite, Pandas, NumPy, yfinance, TextBlob |
+| **Auth & Alerts** | Argon2 (`argon2-cffi`), `itsdangerous` signed HTTP-only cookies, Google OAuth 2.0, Resend / Gmail SMTP |
+| **Infra & CI** | Docker multi-stage builds, Docker Compose, Caddy 2 (auto-HTTPS), GitHub Actions (`pytest`, `ruff`, `mypy`, Docker) |
 
-## Repository structure
+---
 
-    AlphaSage/
-    ├── app.py
-    ├── requirements.txt
-    ├── Dockerfile
-    ├── docker-compose.yml
-    ├── data/
-    │   └── mock_portfolio.json
-    ├── src/
-    │   ├── config.py
-    │   ├── fetch_prices.py
-    │   ├── sentiment.py
-    │   ├── predict.py
-    │   ├── backtest.py
-    │   ├── explainability.py
-    │   ├── alerts.py
-    │   ├── kite_integration.py
-    │   └── db/
-    │       ├── schema.sql
-    │       ├── sqlite.py
-    │       └── import_demo.py
-    ├── tests/
-    └── .github/
-        └── workflows/
+## Key Engineering Decisions & Trade-offs
 
-## Getting started
+| Decision | Why We Chose It | Trade-off |
+|---|---|---|
+| **Docker Compose + Caddy + SQLite on AWS Lightsail/EC2** | Predictable flat cost (~$7–$12/mo), automatic TLS, zero cold starts, single-command deploy. | Single-node vertical scaling; swap `DATABASE_URL` to RDS/Postgres for multi-instance scale-out. |
+| **Lean `requirements-api.txt`** | Removes `tensorflow`, `shap`, and `streamlit` from the FastAPI image (~8× smaller image & faster cold builds). | Legacy LSTM Streamlit prototype (`app.py`) stays isolated in `requirements.txt`. |
+| **Client-side Demo Sandbox** | Recruiters can evaluate every feature immediately with zero auth friction or polluted DB rows. | Demo edits stay in browser memory and reset on reload. |
+| **HTTP-only signed cookies over `localStorage` JWTs** | Mitigates XSS token theft; seamless browser session handling across views. | Requires explicit `CORS_ORIGINS` and `COOKIE_SECURE=true` in production (configured via env). |
+| **Strict citation-gated AI supervisor** | Eliminates fabricated claims by reasoning only over hashed user-saved documents with URL citations. | Empty answers when no source documents are saved yet (intentional safety behavior). |
 
-### Requirements
+---
 
-- Python 3.11 or 3.12 recommended
-- Git
-- Internet access for external market and news providers
-- Docker Desktop, optional
+## Quick Start (Local)
 
-### Windows PowerShell
+**1. Backend API**
+```powershell
+pip install -r requirements-api.txt
+copy .env.example .env
+python -m uvicorn api.main:app --reload --port 8000
+```
 
-    cd AlphaSage
-    py -3.11 -m venv .venv
-    .\.venv\Scripts\Activate.ps1
-    python -m pip install --upgrade pip
-    python -m pip install -r requirements.txt
-    Copy-Item .env.example .env
-    python -m streamlit run app.py
+**2. Frontend**
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+Open **http://localhost:3000** (API health check: **http://localhost:8000/health**).
 
-Open http://localhost:8501.
+---
 
-If the streamlit command is unavailable, use:
+## Verification & Checks
 
-    python -m streamlit run app.py
+```powershell
+# Backend
+python -m pytest
+python -m ruff check .
+python -m mypy api/main.py src/market_data.py src/market_cache.py src/market_refresh.py src/portfolio_manager.py --ignore-missing-imports --follow-imports=skip
 
-### macOS or Linux
+# Frontend
+npm --prefix frontend run typecheck
+npm --prefix frontend run lint
+npm --prefix frontend run build
+```
 
-    python3.11 -m venv .venv
-    source .venv/bin/activate
-    python -m pip install --upgrade pip
-    python -m pip install -r requirements.txt
-    cp .env.example .env
-    python -m streamlit run app.py
+---
 
-## Configuration
+## Deploy to AWS
 
-Copy .env.example to .env and add only the integrations required for local development.
+See the step-by-step guide in **[DEPLOY_AWS.md](DEPLOY_AWS.md)** using:
+- [Dockerfile.api](Dockerfile.api) (non-root lean FastAPI container)
+- [frontend/Dockerfile](frontend/Dockerfile) (multi-stage Next.js standalone)
+- [docker-compose.prod.yml](docker-compose.prod.yml) & [Caddyfile](Caddyfile)
+- [.env.production.example](.env.production.example)
 
-    DATABASE_URL=sqlite:///data/stocksense.db
-    ENVIRONMENT=development
+```bash
+docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
+```
 
-    NEWS_API_KEY=
+---
 
-    FINNHUB_API_KEY=
-    INDIAN_API_KEY=
-    INDIAN_API_BASE_URL=https://stock.indianapi.in
-    LOG_LEVEL=INFO
-
-    KITE_API_KEY=
-    KITE_API_SECRET=
-    KITE_ACCESS_TOKEN=
-
-Never commit .env files, credentials, broker tokens, private portfolio exports, database files, or trained model artifacts.
-
-## Local database
-
-Initialize the local SQLite database and import the development portfolio:
-
-    python -m src.db.import_demo
-
-The local database is created at data/stocksense.db and is excluded from version control.
-
-## Docker
-
-    docker compose up --build
-
-The dashboard will be available at http://localhost:8501.
-
-## AlphaSage web frontend
-
-The repository also contains a dedicated Next.js frontend in frontend/. It is the foundation for the production web experience, while the Streamlit application remains available for the current Python prototype and analytical validation.
-
-    cd frontend
-    npm install
-    npm run dev
-
-Open http://localhost:3000. The frontend uses the AlphaSage web API for portfolio data and remains available alongside the Streamlit analytical prototype.
-
-Start the API in a second terminal:
-
-    python -m uvicorn api.main:app --host 127.0.0.1 --port 8000
-
-The API health endpoint is available at http://127.0.0.1:8000/health and the portfolio endpoint at http://127.0.0.1:8000/api/portfolio.
-
-## Validation
-
-    python -m compileall -q app.py src tests
-    python -m pytest -q
-    ruff check .
-    mypy api src
-    cd frontend; npm run typecheck; npm run lint
-
-The continuous-integration workflow validates Python syntax and builds the Docker image. Additional automated tests and security checks should be added as the platform grows.
-
-## Data integrity and reliability
-
-AlphaSage treats unavailable market data as unavailable rather than substituting a stale purchase price. Analytical outputs should always be interpreted alongside their timestamp, source, coverage, and data quality.
-
-Forecasts and sentiment scores are analytical signals, not guarantees. Model performance must be evaluated against time-ordered historical data and appropriate baselines before being used for decision support.
-
-## Security and responsible use
-
-- Credentials are supplied through environment variables and must not be committed.
-- User-owned data must be isolated by authenticated user identity before public deployment.
-- Broker integrations must use least-privilege access and secure token handling.
-- External input must be validated before storage or analysis.
-- Future execution functionality must require explicit user confirmation.
-- AlphaSage does not provide guaranteed returns, investment advice, or trade execution.
-- Users should verify market data and research with official sources.
-
-## GitHub
-
-Repository: https://github.com/gyashica1hub/AlphaSage
-
-    git checkout -b feature/your-change
-    git add .
-    git commit -m "Describe the change"
-    git push -u origin feature/your-change
-
-## License and usage
-
-This repository is intended for educational, research, and portfolio-analytics development. Add a formal open-source license before distributing the project publicly.
-
+## Disclaimer
+AlphaSage is an educational investment research tool, not a broker or registered investment advisor. Market quotes may be delayed or unavailable depending on provider coverage.

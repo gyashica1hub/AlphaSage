@@ -169,3 +169,27 @@ CREATE TABLE IF NOT EXISTS market_actions (
     payload TEXT NOT NULL,
     fetched_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS feedback_entries (
+    id TEXT PRIMARY KEY,
+    user_id TEXT,
+    category TEXT NOT NULL CHECK (category IN ('bug', 'ux', 'feature', 'other')),
+    message TEXT NOT NULL,
+    page TEXT,
+    contact_email TEXT,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS waitlist_entries (
+    id TEXT PRIMARY KEY,
+    email TEXT NOT NULL UNIQUE,
+    feature_interest TEXT NOT NULL,
+    note TEXT,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS validation_metrics (
+    event_name TEXT PRIMARY KEY,
+    count INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL
+);

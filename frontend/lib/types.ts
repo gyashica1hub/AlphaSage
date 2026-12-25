@@ -9,6 +9,7 @@ export type NavKey =
   | "Blog"
   | "Pricing"
   | "Data coverage"
+  | "System health"
   | "Settings";
 
 export type Holding = {
@@ -253,4 +254,14 @@ export type ToastMessage = {
   id: string;
   tone: "success" | "error" | "info";
   text: string;
+};
+
+export type MarketDataStatus = {
+  provider_calls: number;
+  provider_failures: number;
+  cache_hits: number;
+  persistent_cache_hits: number;
+  providers: string[];
+  quote_cache_ttl_seconds: number;
+  history_cache_ttl_seconds: number;
 };

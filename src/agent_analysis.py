@@ -78,8 +78,8 @@ def run_supervisor(question: str, results: list[dict], timeout_seconds: float = 
         return AgentOutput("research", "complete" if evidence else "insufficient_evidence", summary, evidence, [] if evidence else ["Add a source document or broaden the question."])
 
     def risk_agent() -> AgentOutput:
-        warning = "This workflow does not provide personalized investment advice."
-        return AgentOutput("risk", "complete", "Check uncertainty, source freshness, and concentration before acting.", evidence[:3], [warning])
+        warning = "For educational & portfolio research purposes only — not SEBI-registered investment advice."
+        return AgentOutput("risk", "complete", "Review uncertainty, source freshness, and portfolio concentration as research context.", evidence[:3], [warning])
 
     outputs: list[AgentOutput] = []
     warnings: list[str] = []

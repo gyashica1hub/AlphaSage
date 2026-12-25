@@ -15,7 +15,7 @@ from urllib.parse import urlencode
 import requests
 import xml.etree.ElementTree as ET
 import pandas as pd
-from fastapi import Cookie, Depends, FastAPI, HTTPException, Response
+from fastapi import Cookie, Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
@@ -24,7 +24,7 @@ from dotenv import load_dotenv
 
 from src.fetch_prices import get_historical_data, get_portfolio_value_history, get_portfolio_with_live_prices
 from src.logging_config import configure_logging
-from src.db.models import Alert, AlertDelivery, ForecastRecord, Note, PortfolioPosition, ResearchDocument, Transaction, User, Watchlist, WatchlistItem
+from src.db.models import Alert, AlertDelivery, FeedbackEntry, ForecastRecord, Note, PortfolioPosition, ResearchDocument, Transaction, User, ValidationMetric, WaitlistEntry, Watchlist, WatchlistItem
 from src.db.sqlite import initialize_database
 from src.db.session import get_session
 from src.auth import create_email_verification_otp, create_password_reset_otp, create_session_token, create_user, find_user_by_email, hash_password, read_session_token, verify_email_verification_otp, verify_password, verify_password_reset_otp
@@ -41,6 +41,7 @@ from src.portfolio_manager import add_stock, load_portfolio_raw, remove_stock
 from src.market_data import MarketDataService
 from src.market_cache import MarketCache
 from src.alert_service import evaluate_alerts
+from src.rate_limit import rate_limiter
 
 load_dotenv()
 
@@ -141,6 +142,62 @@ class ResearchAnalysisRequest(BaseModel):
     requested_tool: str | None = Field(default=None, max_length=40)
 
 
+class FeedbackCreate(BaseModel):
+    category: str = Field(default="feature", pattern="^(bug|ux|feature|other)$")
+    message: str = Field(min_length=5, max_length=2000)
+    page: str | None = Field(default=None, max_length=80)
+    contact_email: str | None = Field(default=None, max_length=200)
+
+
+class WaitlistJoin(BaseModel):
+    email: str = Field(min_length=5, max_length=200)
+    feature_interest: str = Field(default="unlimited_ai", pattern="^(unlimited_ai|smart_alerts|risk_exports|other)$")
+    note: str | None = Field(default=None, max_length=500)
+
+
+ALLOWED_METRIC_EVENTS = ("demo_opens", "signups", "ai_runs", "feedback_submissions", "waitlist_signups")
+
+
+def _client_ip(request: Request) -> str:
+    forwarded = request.headers.get("x-forwarded-for", "")
+    if forwarded:
+        return forwarded.split(",")[0].strip()
+    return request.client.host if request.client else "unknown"
+
+
+def _int_env(name: str, default: int) -> int:
+    try:
+        return max(1, int(os.getenv(name, str(default))))
+    except ValueError:
+        return default
+
+
+def _increment_metric(event_name: str) -> None:
+    if event_name not in ALLOWED_METRIC_EVENTS:
+        return
+    now = datetime.now(UTC)
+    with get_session() as session:
+        row = session.get(ValidationMetric, event_name)
+        if row is None:
+            session.add(ValidationMetric(event_name=event_name, count=1, updated_at=now))
+        else:
+            row.count += 1
+            row.updated_at = now
+        session.commit()
+
+
+def _enforce_rate_limit(keys: list[str], limit: int, friendly_label: str) -> None:
+    for key in keys:
+        allowed, retry_after = rate_limiter.check(key, limit=limit, window_seconds=3600)
+        if not allowed:
+            minutes = max(1, (retry_after + 59) // 60)
+            raise HTTPException(
+                status_code=429,
+                detail=f"{friendly_label} limit reached ({limit}/hour). Please try again in ~{minutes} min.",
+                headers={"Retry-After": str(retry_after)},
+            )
+
+
 class NewsArticle(BaseModel):
     title: str
     url: str
@@ -189,6 +246,7 @@ def register(payload: RegisterRequest, response: Response) -> dict:
     if find_user_by_email(payload.email):
         raise HTTPException(status_code=409, detail="Email is already registered")
     user = create_user(payload.email, payload.password, payload.display_name)
+    _increment_metric("signups")
     otp = create_email_verification_otp(user.id)
     try:
         send_email_verification_otp(user.email, otp)
@@ -482,13 +540,153 @@ def search_research_documents(query: str, symbol: str | None = None, user: User 
 
 
 @app.post("/api/research/analyze")
-def analyze_research(request: ResearchAnalysisRequest, user: User = Depends(require_user)) -> dict:
+def analyze_research(request_payload: ResearchAnalysisRequest, http_request: Request, user: User = Depends(require_user)) -> dict:
     """Run the bounded Phase 8 supervisor over this user's cited research only."""
+    ai_limit = _int_env("AI_RATE_LIMIT_PER_HOUR", 12)
+    _enforce_rate_limit([f"ai:user:{user.id}", f"ai:ip:{_client_ip(http_request)}"], ai_limit, "AI research")
     with get_session() as session:
         rows = session.query(ResearchDocument).filter(ResearchDocument.user_id == user.id).all()
     documents = [{"id": row.id, "symbol": row.symbol, "source_url": row.source_url, "source_title": row.source_title, "content": row.content, "created_at": row.created_at.isoformat()} for row in rows]
-    results = rank_documents(documents, request.question, symbol=request.symbol.upper() if request.symbol else None)
-    return run_supervisor(request.question, results, requested_tool=request.requested_tool)
+    results = rank_documents(documents, request_payload.question, symbol=request_payload.symbol.upper() if request_payload.symbol else None)
+    _increment_metric("ai_runs")
+    return run_supervisor(request_payload.question, results, requested_tool=request_payload.requested_tool)
+
+
+@app.get("/api/config/public")
+def public_config() -> dict:
+    """Return strictly non-sensitive frontend configuration flags."""
+    external_url = os.getenv("FEEDBACK_FORM_URL", "").strip()
+    return {
+        "external_feedback_url": external_url or None,
+        "ai_rate_limit_per_hour": _int_env("AI_RATE_LIMIT_PER_HOUR", 12),
+        "track_demo_opens": os.getenv("TRACK_DEMO_OPENS", "false").lower() in {"1", "true", "yes"},
+    }
+
+
+@app.post("/api/feedback", status_code=201)
+def submit_feedback(
+    payload: FeedbackCreate,
+    http_request: Request,
+    alphasage_session: str | None = Cookie(default=None),
+) -> dict:
+    """Store lightweight product feedback with IP/user rate limiting."""
+    user_id = read_session_token(alphasage_session or "") if alphasage_session else None
+    limit = _int_env("FEEDBACK_RATE_LIMIT_PER_HOUR", 10)
+    keys = [f"feedback:ip:{_client_ip(http_request)}"]
+    if user_id:
+        keys.append(f"feedback:user:{user_id}")
+    _enforce_rate_limit(keys, limit, "Feedback submission")
+    entry = FeedbackEntry(
+        id=str(uuid.uuid4()),
+        user_id=user_id,
+        category=payload.category,
+        message=payload.message.strip(),
+        page=(payload.page or "").strip()[:80] or None,
+        contact_email=(payload.contact_email or "").strip().lower()[:200] or None,
+        created_at=datetime.now(UTC),
+    )
+    with get_session() as session:
+        session.add(entry)
+        session.commit()
+    _increment_metric("feedback_submissions")
+    return {"id": entry.id, "status": "received", "message": "Thanks for helping improve AlphaSage!"}
+
+
+@app.post("/api/waitlist", status_code=201)
+def join_waitlist(payload: WaitlistJoin, http_request: Request) -> dict:
+    """Record early-access / Pro Alerts waitlist interest safely."""
+    limit = _int_env("WAITLIST_RATE_LIMIT_PER_HOUR", 10)
+    _enforce_rate_limit([f"waitlist:ip:{_client_ip(http_request)}"], limit, "Waitlist signup")
+    email = payload.email.strip().lower()
+    if "@" not in email or "." not in email.split("@")[-1]:
+        raise HTTPException(status_code=422, detail="Please enter a valid email address.")
+    with get_session() as session:
+        existing = session.query(WaitlistEntry).filter(WaitlistEntry.email == email).first()
+        if existing:
+            existing.feature_interest = payload.feature_interest
+            if payload.note:
+                existing.note = payload.note.strip()[:500]
+            session.commit()
+            return {"status": "updated", "message": "You're already on the waitlist — preferences updated!"}
+        session.add(
+            WaitlistEntry(
+                id=str(uuid.uuid4()),
+                email=email,
+                feature_interest=payload.feature_interest,
+                note=(payload.note or "").strip()[:500] or None,
+                created_at=datetime.now(UTC),
+            )
+        )
+        session.commit()
+    _increment_metric("waitlist_signups")
+    return {"status": "joined", "message": "You're on the early-access waitlist. We'll be in touch!"}
+
+
+@app.post("/api/metrics/demo-open")
+def track_demo_open(http_request: Request) -> dict:
+    """Opt-in counter for demo opens; strictly no-op unless TRACK_DEMO_OPENS=true."""
+    if os.getenv("TRACK_DEMO_OPENS", "false").lower() not in {"1", "true", "yes"}:
+        return {"tracked": False}
+    _enforce_rate_limit([f"demo:ip:{_client_ip(http_request)}"], 30, "Demo telemetry")
+    _increment_metric("demo_opens")
+    return {"tracked": True}
+
+
+@app.get("/api/admin/validation-summary")
+def admin_validation_summary(
+    x_admin_token: str | None = Header(default=None),
+    authorization: str | None = Header(default=None),
+) -> dict:
+    """Admin-only aggregate validation counts + recent feedback & waitlist entries."""
+    configured = os.getenv("ADMIN_METRICS_TOKEN", "").strip()
+    if not configured:
+        raise HTTPException(status_code=503, detail="Admin metrics endpoint is disabled (ADMIN_METRICS_TOKEN not set)")
+    provided = (x_admin_token or "").strip()
+    if not provided and authorization and authorization.lower().startswith("bearer "):
+        provided = authorization[7:].strip()
+    if not provided or not secrets.compare_digest(provided, configured):
+        raise HTTPException(status_code=401, detail="Invalid admin token")
+
+    with get_session() as session:
+        rows = session.query(ValidationMetric).all()
+        counts = {name: 0 for name in ALLOWED_METRIC_EVENTS}
+        for row in rows:
+            counts[row.event_name] = row.count
+        recent_feedback = (
+            session.query(FeedbackEntry).order_by(FeedbackEntry.created_at.desc()).limit(30).all()
+        )
+        waitlist_rows = (
+            session.query(WaitlistEntry).order_by(WaitlistEntry.created_at.desc()).limit(50).all()
+        )
+        feature_breakdown: dict[str, int] = {}
+        for item in waitlist_rows:
+            feature_breakdown[item.feature_interest] = feature_breakdown.get(item.feature_interest, 0) + 1
+
+    return {
+        "counts": counts,
+        "waitlist_feature_breakdown": feature_breakdown,
+        "recent_feedback": [
+            {
+                "id": f.id,
+                "category": f.category,
+                "message": f.message,
+                "page": f.page,
+                "contact_email": f.contact_email,
+                "created_at": f.created_at.isoformat(),
+            }
+            for f in recent_feedback
+        ],
+        "waitlist_entries": [
+            {
+                "id": w.id,
+                "email": w.email,
+                "feature_interest": w.feature_interest,
+                "note": w.note,
+                "created_at": w.created_at.isoformat(),
+            }
+            for w in waitlist_rows
+        ],
+    }
 
 
 @app.get("/api/news")
