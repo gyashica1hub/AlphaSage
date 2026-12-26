@@ -280,43 +280,33 @@ export default function AdminInboxPage() {
     notify("success", "CSV exported.");
   };
 
-  const platformKpis = summary?.platform_stats
+  const kpis = summary
     ? [
         {
           label: "Total users",
-          value: summary.platform_stats.total_users,
-          hint: `${summary.platform_stats.verified_users} verified accounts`,
+          value: summary.platform_stats?.total_users ?? summary.users?.length ?? 0,
+          hint: `${summary.platform_stats?.verified_users ?? 0} verified accounts`,
         },
         {
           label: "Active (24h)",
-          value: summary.platform_stats.active_users_24h,
-          hint: `${summary.platform_stats.active_users_7d} active in last 7d`,
+          value: summary.platform_stats?.active_users_24h ?? 0,
+          hint: `${summary.platform_stats?.active_users_7d ?? 0} active in last 7d`,
         },
         {
           label: "New (7d)",
-          value: summary.platform_stats.new_users_7d,
+          value: summary.platform_stats?.new_users_7d ?? 0,
           hint: "Joined in past week",
         },
         {
-          label: "Holdings tracked",
-          value: summary.platform_stats.holdings_count,
-          hint: `${summary.platform_stats.watchlists_count} watchlists`,
+          label: "Demo opens",
+          value: summary.counts.demo_opens,
+          hint: "Opt-in demo counter",
         },
         {
-          label: "Alerts & docs",
-          value: summary.platform_stats.alerts_count + summary.platform_stats.research_docs_count,
-          hint: `${summary.platform_stats.alerts_count} alerts • ${summary.platform_stats.research_docs_count} docs`,
+          label: "Feedback",
+          value: summary.counts.feedback_submissions,
+          hint: "100% anonymous notes",
         },
-      ]
-    : [];
-
-  const kpis = summary
-    ? [
-        { label: "demo_opens", value: summary.counts.demo_opens, hint: "Opt-in demo counter" },
-        { label: "signups", value: summary.counts.signups, hint: "Cumulative signups" },
-        { label: "ai_runs", value: summary.counts.ai_runs, hint: "Supervisor analyses" },
-        { label: "feedback_submissions", value: summary.counts.feedback_submissions, hint: "100% anonymous notes" },
-        { label: "waitlist_signups", value: summary.counts.waitlist_signups, hint: "Unique emails" },
       ]
     : [];
 
@@ -408,24 +398,6 @@ export default function AdminInboxPage() {
               </span>
             </div>
 
-            {platformKpis.length > 0 && (
-              <>
-                <div className="kicker" style={{ marginBottom: -8 }}>Live Platform Usage</div>
-                <StaggerGrid className="admin-kpi-grid">
-                  {platformKpis.map((kpi) => (
-                    <StaggerItem key={kpi.label}>
-                      <SpotlightCard className="metric-card">
-                        <span className="mono" style={{ fontSize: 10.5 }}>{kpi.label}</span>
-                        <strong>{kpi.value}</strong>
-                        <small>{kpi.hint}</small>
-                      </SpotlightCard>
-                    </StaggerItem>
-                  ))}
-                </StaggerGrid>
-              </>
-            )}
-
-            <div className="kicker" style={{ marginBottom: -8 }}>Validation Counters</div>
             <StaggerGrid className="admin-kpi-grid">
               {kpis.map((kpi) => (
                 <StaggerItem key={kpi.label}>
