@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/HTTPS-Caddy_Auto_TLS-1F88C0?logo=caddy&logoColor=white" alt="Caddy HTTPS">
 </p>
 
-> **Live Demo:** **[https://alphasage.20-2-80-36.sslip.io](https://alphasage.20-2-80-36.sslip.io)** *(hosted 24/7 via Docker Compose + Caddy HTTPS on Azure Ubuntu 24.04; AWS Lightsail/EC2 ready — see [DEPLOY_AWS.md](DEPLOY_AWS.md))*
+> **Live Demo:** **[https://alphasage-app.eastasia.cloudapp.azure.com](https://alphasage-app.eastasia.cloudapp.azure.com)** *(hosted 24/7 via Docker Compose + Caddy HTTPS on Azure Ubuntu 24.04; AWS Lightsail/EC2 ready — see [DEPLOY_AWS.md](DEPLOY_AWS.md))*
 > Click **"Explore live demo — no sign-up"** on the landing screen to explore a preloaded, strictly client-side sandbox portfolio (zero backend writes).
 
 ---
