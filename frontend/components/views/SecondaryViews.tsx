@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ArrowUpRight, Check, Search, ShieldCheck, Sparkles, X } from "lucide-react";
+import { ArrowUpRight, Check, KeyRound, Search, ShieldCheck, Sparkles, Trash2, X } from "lucide-react";
 import type { DisplayPreferences, NavKey, StockOption } from "../../lib/types";
 import { apiFetch } from "../../lib/api";
 import { FadeIn, ModalShell, ScrollReveal, SpotlightCard, StaggerGrid, StaggerItem } from "../ui/MotionPrimitives";
@@ -371,17 +371,131 @@ export function PricingView({
 
 export function SettingsView({
   preferences,
+  userEmail,
+  demoMode,
   onSavePreferences,
+  onAccountDeleted,
   onNotify,
 }: {
   preferences: DisplayPreferences;
+  userEmail: string;
+  demoMode: boolean;
   onSavePreferences: (prefs: DisplayPreferences, displayName: string, compactMode: boolean, emailUpdates: boolean) => void;
-  onNotify: (tone: "success" | "info", text: string) => void;
+  onAccountDeleted: () => void;
+  onNotify: (tone: "success" | "info" | "error", text: string) => void;
 }) {
   const [displayName, setDisplayName] = useState("");
   const [emailUpdates, setEmailUpdates] = useState(true);
   const [compactMode, setCompactMode] = useState(false);
   const [prefs, setPrefs] = useState<DisplayPreferences>(preferences);
+
+  // Change password (OTP-verified)
+  const [pwOtpSent, setPwOtpSent] = useState(false);
+  const [pwOtp, setPwOtp] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [pwBusy, setPwBusy] = useState(false);
+  const [pwError, setPwError] = useState("");
+  const [pwNotice, setPwNotice] = useState("");
+
+  // Delete account (OTP-verified)
+  const [delOtpSent, setDelOtpSent] = useState(false);
+  const [delOtp, setDelOtp] = useState("");
+  const [delConfirmText, setDelConfirmText] = useState("");
+  const [delBusy, setDelBusy] = useState(false);
+  const [delError, setDelError] = useState("");
+  const [delNotice, setDelNotice] = useState("");
+
+  const requestPasswordOtp = async () => {
+    setPwError("");
+    setPwNotice("");
+    setPwBusy(true);
+    try {
+      const res = await apiFetch<{ message: string }>("/account/password/request-otp", { method: "POST" });
+      setPwOtpSent(true);
+      setPwNotice(res.message);
+      onNotify("info", "Verification code sent to your email.");
+    } catch (err) {
+      setPwError(err instanceof Error ? err.message : "Could not send verification code.");
+    } finally {
+      setPwBusy(false);
+    }
+  };
+
+  const confirmPasswordChange = async () => {
+    setPwError("");
+    setPwNotice("");
+    if (!/^\d{6}$/.test(pwOtp.trim())) {
+      setPwError("Enter the 6-digit code sent to your email.");
+      return;
+    }
+    if (newPassword.length < 8) {
+      setPwError("New password must be at least 8 characters.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPwError("New password and confirmation do not match.");
+      return;
+    }
+    setPwBusy(true);
+    try {
+      const res = await apiFetch<{ message: string }>("/account/password/confirm", {
+        method: "POST",
+        body: JSON.stringify({ otp: pwOtp.trim(), new_password: newPassword }),
+      });
+      setPwOtpSent(false);
+      setPwOtp("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setPwNotice(res.message);
+      onNotify("success", "Password updated successfully.");
+    } catch (err) {
+      setPwError(err instanceof Error ? err.message : "Could not update password.");
+    } finally {
+      setPwBusy(false);
+    }
+  };
+
+  const requestDeleteOtp = async () => {
+    setDelError("");
+    setDelNotice("");
+    setDelBusy(true);
+    try {
+      const res = await apiFetch<{ message: string }>("/account/delete/request-otp", { method: "POST" });
+      setDelOtpSent(true);
+      setDelNotice(res.message);
+      onNotify("info", "Deletion confirmation OTP sent to your email.");
+    } catch (err) {
+      setDelError(err instanceof Error ? err.message : "Could not send deletion code.");
+    } finally {
+      setDelBusy(false);
+    }
+  };
+
+  const confirmAccountDelete = async () => {
+    setDelError("");
+    setDelNotice("");
+    if (!/^\d{6}$/.test(delOtp.trim())) {
+      setDelError("Enter the 6-digit code sent to your email.");
+      return;
+    }
+    if (delConfirmText.trim().toUpperCase() !== "DELETE") {
+      setDelError("Type DELETE to confirm permanent account deletion.");
+      return;
+    }
+    setDelBusy(true);
+    try {
+      await apiFetch("/account/delete/confirm", {
+        method: "POST",
+        body: JSON.stringify({ otp: delOtp.trim(), confirmation: delConfirmText.trim() }),
+      });
+      onNotify("info", "Your AlphaSage account has been permanently deleted.");
+      onAccountDeleted();
+    } catch (err) {
+      setDelError(err instanceof Error ? err.message : "Could not delete account.");
+      setDelBusy(false);
+    }
+  };
 
   useEffect(() => {
     setDisplayName(localStorage.getItem("alphasage.displayName") || "");
@@ -535,6 +649,209 @@ export function SettingsView({
         <button className="secondary" onClick={handleReset}>
           Reset preferences
         </button>
+      </section>
+
+      <section className="settings-card" style={{ marginTop: 18 }}>
+        <div className="kicker" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+          <KeyRound size={12} /> Account Security
+        </div>
+        <h2 style={{ margin: "6px 0 6px" }}>Change password (OTP verified)</h2>
+        <p className="muted" style={{ margin: "0 0 14px", fontSize: 12.5, lineHeight: 1.5 }}>
+          For your security, we send a 6-digit verification code to <strong>{userEmail}</strong> before updating your password.
+        </p>
+
+        {demoMode ? (
+          <div className="auth-notice" style={{ margin: 0 }}>
+            Password change is disabled in Demo Sandbox. Sign in with a real account to use this feature.
+          </div>
+        ) : !pwOtpSent ? (
+          <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+            <button className="primary" type="button" onClick={requestPasswordOtp} disabled={pwBusy}>
+              {pwBusy ? "Sending code…" : "Send OTP to change password"}
+            </button>
+            {pwError && <span className="auth-error" style={{ margin: 0 }}>{pwError}</span>}
+            {pwNotice && <span className="auth-notice" style={{ margin: 0 }}>{pwNotice}</span>}
+          </div>
+        ) : (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              confirmPasswordChange();
+            }}
+            style={{ display: "grid", gap: 12, maxWidth: 460 }}
+          >
+            <label className="form-field">
+              6-digit verification code
+              <input
+                inputMode="numeric"
+                maxLength={6}
+                required
+                value={pwOtp}
+                onChange={(e) => setPwOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                placeholder="000000"
+              />
+            </label>
+            <div className="settings-select-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))" }}>
+              <label className="form-field">
+                New password
+                <input
+                  type="password"
+                  minLength={8}
+                  required
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="At least 8 characters"
+                />
+              </label>
+              <label className="form-field">
+                Confirm new password
+                <input
+                  type="password"
+                  minLength={8}
+                  required
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="Re-enter password"
+                />
+              </label>
+            </div>
+            {pwError && <p className="auth-error" style={{ margin: 0 }}>{pwError}</p>}
+            {pwNotice && <p className="auth-notice" style={{ margin: 0 }}>{pwNotice}</p>}
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+              <button className="primary" type="submit" disabled={pwBusy}>
+                {pwBusy ? "Updating…" : "Update password"}
+              </button>
+              <button className="secondary" type="button" onClick={requestPasswordOtp} disabled={pwBusy}>
+                Resend code
+              </button>
+              <button
+                className="secondary"
+                type="button"
+                onClick={() => {
+                  setPwOtpSent(false);
+                  setPwOtp("");
+                  setNewPassword("");
+                  setConfirmPassword("");
+                  setPwError("");
+                  setPwNotice("");
+                }}
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        )}
+      </section>
+
+      <section
+        className="settings-card"
+        style={{
+          marginTop: 18,
+          borderColor: "rgba(255, 98, 120, 0.34)",
+          background: "linear-gradient(135deg, rgba(255, 98, 120, 0.06), var(--panel))",
+        }}
+      >
+        <div className="kicker negative" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+          <Trash2 size={12} /> Danger Zone
+        </div>
+        <h2 style={{ margin: "6px 0 6px" }}>Delete account permanently</h2>
+        <p className="muted" style={{ margin: "0 0 14px", fontSize: 12.5, lineHeight: 1.55 }}>
+          Deleting your account permanently removes your profile, portfolios, holdings, transactions, watchlists, alerts, notes, and saved research.{" "}
+          A 6-digit OTP sent to <strong>{userEmail}</strong> is required to confirm.
+          <br />
+          <span style={{ fontSize: 11.5 }}>
+            (Anonymous feedback you may have submitted is never linked to your account and cannot be identified.)
+          </span>
+        </p>
+
+        {demoMode ? (
+          <div className="auth-notice" style={{ margin: 0 }}>
+            Account deletion is disabled in Demo Sandbox.
+          </div>
+        ) : !delOtpSent ? (
+          <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+            <button
+              className="secondary"
+              type="button"
+              onClick={requestDeleteOtp}
+              disabled={delBusy}
+              style={{
+                borderColor: "rgba(255, 98, 120, 0.55)",
+                background: "var(--negative-soft)",
+                color: "var(--negative)",
+                fontWeight: 700,
+              }}
+            >
+              <Trash2 size={14} /> {delBusy ? "Sending OTP…" : "Send OTP to delete account"}
+            </button>
+            {delError && <span className="auth-error" style={{ margin: 0 }}>{delError}</span>}
+            {delNotice && <span className="auth-notice" style={{ margin: 0 }}>{delNotice}</span>}
+          </div>
+        ) : (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              confirmAccountDelete();
+            }}
+            style={{ display: "grid", gap: 12, maxWidth: 460 }}
+          >
+            <div className="settings-select-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))" }}>
+              <label className="form-field">
+                6-digit deletion code
+                <input
+                  inputMode="numeric"
+                  maxLength={6}
+                  required
+                  value={delOtp}
+                  onChange={(e) => setDelOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                  placeholder="000000"
+                />
+              </label>
+              <label className="form-field">
+                Type <strong>DELETE</strong> to confirm
+                <input
+                  required
+                  value={delConfirmText}
+                  onChange={(e) => setDelConfirmText(e.target.value)}
+                  placeholder="DELETE"
+                />
+              </label>
+            </div>
+            {delError && <p className="auth-error" style={{ margin: 0 }}>{delError}</p>}
+            {delNotice && <p className="auth-notice" style={{ margin: 0 }}>{delNotice}</p>}
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+              <button
+                className="secondary"
+                type="submit"
+                disabled={delBusy || delConfirmText.trim().toUpperCase() !== "DELETE"}
+                style={{
+                  borderColor: "rgba(255, 98, 120, 0.7)",
+                  background: "var(--negative)",
+                  color: "#ffffff",
+                  fontWeight: 700,
+                }}
+              >
+                <Trash2 size={14} /> {delBusy ? "Deleting…" : "Permanently delete account"}
+              </button>
+              <button className="secondary" type="button" onClick={requestDeleteOtp} disabled={delBusy}>
+                Resend code
+              </button>
+              <button
+                className="secondary"
+                type="button"
+                onClick={() => {
+                  setDelOtpSent(false);
+                  setDelOtp("");
+                  setDelConfirmText("");
+                  setDelError("");
+                  setDelNotice("");
+                }}
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        )}
       </section>
     </FadeIn>
   );

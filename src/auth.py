@@ -9,7 +9,7 @@ from argon2 import PasswordHasher
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from sqlalchemy import select
 
-from src.db.models import EmailVerificationOTP, PasswordResetOTP, User
+from src.db.models import AccountActionOTP, EmailVerificationOTP, PasswordResetOTP, User
 from src.db.session import get_session
 
 password_hasher = PasswordHasher()
@@ -117,3 +117,63 @@ def verify_password_reset_otp(email: str, otp: str) -> str | None:
             return user.id
         session.commit()
     return None
+
+
+ALLOWED_ACCOUNT_ACTION_PURPOSES = {"change_password", "delete_account"}
+
+
+def create_account_action_otp(user_id: str, purpose: str) -> str:
+    if purpose not in ALLOWED_ACCOUNT_ACTION_PURPOSES:
+        raise ValueError(f"Unsupported OTP purpose: {purpose}")
+    otp = f"{secrets.randbelow(1_000_000):06d}"
+    now = datetime.now(UTC)
+    with get_session() as session:
+        # Invalidate any older unused OTPs for the same user & purpose.
+        existing = session.scalars(
+            select(AccountActionOTP).where(
+                AccountActionOTP.user_id == user_id,
+                AccountActionOTP.purpose == purpose,
+                AccountActionOTP.used.is_(False),
+            )
+        ).all()
+        for prev in existing:
+            prev.used = True
+        session.add(
+            AccountActionOTP(
+                id=str(uuid.uuid4()),
+                user_id=user_id,
+                purpose=purpose,
+                otp_hash=hash_password(otp),
+                expires_at=now + timedelta(minutes=10),
+                created_at=now,
+            )
+        )
+        session.commit()
+    return otp
+
+
+def verify_account_action_otp(user_id: str, purpose: str, otp: str) -> bool:
+    if purpose not in ALLOWED_ACCOUNT_ACTION_PURPOSES:
+        return False
+    now = datetime.now(UTC)
+    with get_session() as session:
+        row = session.scalar(
+            select(AccountActionOTP)
+            .where(
+                AccountActionOTP.user_id == user_id,
+                AccountActionOTP.purpose == purpose,
+                AccountActionOTP.used.is_(False),
+                AccountActionOTP.expires_at > now,
+            )
+            .order_by(AccountActionOTP.created_at.desc())
+        )
+        if not row or row.attempts >= 5:
+            return False
+        row.attempts += 1
+        valid = verify_password(otp.strip(), row.otp_hash)
+        if valid:
+            row.used = True
+            session.commit()
+            return True
+        session.commit()
+    return False

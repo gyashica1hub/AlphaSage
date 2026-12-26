@@ -1,7 +1,7 @@
 "use client";
 
 import { motion, useMotionValue, useSpring, useTransform } from "framer-motion";
-import { ArrowRight, Play, ShieldCheck, Sparkles, TrendingUp } from "lucide-react";
+import { ArrowLeft, ArrowRight, Play, ShieldCheck, Sparkles, TrendingUp } from "lucide-react";
 import { AuroraBackdrop, EASE_PREMIUM } from "../ui/MotionPrimitives";
 import { AlphaSageLogo } from "../ui/AlphaSageLogo";
 
@@ -25,6 +25,7 @@ export function AuthShowcase({
   onForgot,
   onOtpSubmit,
   onVerifyEmail,
+  onBack,
   onGoogle,
   onEnterDemo,
 }: {
@@ -47,6 +48,7 @@ export function AuthShowcase({
   onForgot: (email: string) => void;
   onOtpSubmit: () => void;
   onVerifyEmail: () => void;
+  onBack?: () => void;
   onGoogle: () => void;
   onEnterDemo: () => void;
 }) {
@@ -244,6 +246,14 @@ export function AuthShowcase({
             <button className="primary auth-submit" type="submit" disabled={submitting}>
               {submitting ? "Verifying…" : "Verify email"} <ArrowRight size={15} />
             </button>
+            <button
+              className="auth-switch"
+              type="button"
+              style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6 }}
+              onClick={() => (onBack ? onBack() : onModeChange("login"))}
+            >
+              <ArrowLeft size={14} /> Back to sign in
+            </button>
           </form>
         ) : otpSent ? (
           <form
@@ -276,6 +286,14 @@ export function AuthShowcase({
             </label>
             <button className="primary auth-submit" type="submit" disabled={submitting}>
               {submitting ? "Updating…" : "Update password"}
+            </button>
+            <button
+              className="auth-switch"
+              type="button"
+              style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6 }}
+              onClick={() => (onBack ? onBack() : onModeChange("login"))}
+            >
+              <ArrowLeft size={14} /> Back to sign in
             </button>
           </form>
         ) : (

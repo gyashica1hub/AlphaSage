@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, MotionConfig, motion } from "framer-motion";
 import {
   Activity,
@@ -131,6 +131,8 @@ export default function Home() {
   const [verificationOtp, setVerificationOtp] = useState("");
   const [resetOtp, setResetOtp] = useState("");
   const [resetPassword, setResetPassword] = useState("");
+  const isPoppingRef = useRef(false);
+  const historyReadyRef = useRef(false);
 
   // Data state
   const [portfolio, setPortfolio] = useState<PortfolioResponse | null>(null);
@@ -306,9 +308,12 @@ export default function Home() {
   useEffect(() => {
     if (!authUser) return;
     const params = new URLSearchParams(window.location.search);
-    if (params.has("guide")) {
+    const queryView = params.get("view") as NavKey | null;
+    if (queryView && NAV_ITEMS.some((i) => i.label === queryView)) {
+      setActive(queryView);
+    } else if (params.has("guide")) {
       setActive("News intelligence");
-    } else {
+    } else if (!demoMode) {
       const saved = window.localStorage.getItem(`alphasage_active_page_${authUser.id}`) as NavKey | null;
       if (saved && NAV_ITEMS.some((i) => i.label === saved)) {
         setActive(saved);
@@ -322,6 +327,103 @@ export default function Home() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authUser, inspectStock]);
+
+  // Keep browser URL & Back/Forward arrows in sync with auth steps, Demo Mode, and active views
+  useEffect(() => {
+    if (!authChecked) return;
+    const params = new URLSearchParams(window.location.search);
+
+    if (!authUser) {
+      params.delete("view");
+      params.delete("demo");
+      if (emailVerificationSent) {
+        params.set("auth", "verify");
+      } else if (otpSent) {
+        params.set("auth", "reset");
+      } else if (authMode === "register") {
+        params.set("auth", "register");
+      } else {
+        params.delete("auth");
+      }
+    } else {
+      params.delete("auth");
+      if (demoMode) params.set("demo", "1");
+      else params.delete("demo");
+      params.set("view", active);
+    }
+
+    const query = params.toString();
+    const nextUrl = query ? `${window.location.pathname}?${query}` : window.location.pathname;
+    const currentUrl = `${window.location.pathname}${window.location.search}`;
+
+    if (isPoppingRef.current) {
+      isPoppingRef.current = false;
+      historyReadyRef.current = true;
+      return;
+    }
+
+    if (!historyReadyRef.current) {
+      historyReadyRef.current = true;
+      if (nextUrl !== currentUrl) {
+        window.history.replaceState({ alphasage: true }, "", nextUrl);
+      }
+      return;
+    }
+
+    if (nextUrl !== currentUrl) {
+      window.history.pushState({ alphasage: true }, "", nextUrl);
+    }
+  }, [active, authChecked, authMode, authUser, demoMode, emailVerificationSent, otpSent]);
+
+  useEffect(() => {
+    const onPopState = () => {
+      isPoppingRef.current = true;
+      const params = new URLSearchParams(window.location.search);
+      const authParam = params.get("auth");
+      const viewParam = params.get("view") as NavKey | null;
+      const wantsDemo = params.get("demo") === "1";
+
+      // Returning from Demo Mode back to auth screen
+      if (demoMode && !wantsDemo) {
+        setDemoMode(false);
+        setAuthUser(null);
+        setPortfolio(null);
+        setStockDetails(null);
+        setSelectedMarket(null);
+        setPortfolioError(null);
+      }
+
+      if (!authUser || (demoMode && !wantsDemo)) {
+        setAuthError("");
+        setAuthNotice("");
+        if (authParam === "register") {
+          setAuthMode("register");
+          setEmailVerificationSent(false);
+          setOtpSent(false);
+        } else if (authParam === "verify") {
+          setEmailVerificationSent(true);
+          setOtpSent(false);
+        } else if (authParam === "reset") {
+          setOtpSent(true);
+          setEmailVerificationSent(false);
+        } else {
+          setAuthMode("login");
+          setEmailVerificationSent(false);
+          setOtpSent(false);
+        }
+        return;
+      }
+
+      if (viewParam && NAV_ITEMS.some((i) => i.label === viewParam)) {
+        setActive(viewParam);
+      } else {
+        setActive("Dashboard");
+      }
+    };
+
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [authUser, demoMode]);
 
   const enterDemo = useCallback(() => {
     setDemoMode(true);
@@ -927,6 +1029,13 @@ export default function Home() {
           onForgot={requestReset}
           onOtpSubmit={submitOtpReset}
           onVerifyEmail={verifyEmail}
+          onBack={() => {
+            setAuthError("");
+            setAuthNotice("");
+            setOtpSent(false);
+            setEmailVerificationSent(false);
+            setAuthMode("login");
+          }}
           onGoogle={() => {
             window.location.assign(`${getApiBase()}/auth/google/start`);
           }}
@@ -1347,7 +1456,28 @@ export default function Home() {
               {active === "Settings" && (
                 <SettingsView
                   preferences={preferences}
+                  userEmail={authUser.email}
+                  demoMode={demoMode}
                   onSavePreferences={savePreferences}
+                  onAccountDeleted={() => {
+                    window.localStorage.removeItem(`alphasage_active_page_${authUser.id}`);
+                    setDemoMode(false);
+                    setAuthUser(null);
+                    setPortfolio(null);
+                    setHistoryPoints([]);
+                    setRiskMetrics([]);
+                    setTransactions([]);
+                    setWatchlists([]);
+                    setWatchlistItems([]);
+                    setWatchlistQuotes({});
+                    setAlerts([]);
+                    setDeliveries([]);
+                    setStockDetails(null);
+                    setSelectedMarket(null);
+                    setPortfolioError(null);
+                    setAuthMode("login");
+                    setAuthNotice("Your account has been permanently deleted.");
+                  }}
                   onNotify={notify}
                 />
               )}

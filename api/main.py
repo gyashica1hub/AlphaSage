@@ -27,8 +27,26 @@ from src.logging_config import configure_logging
 from src.db.models import Alert, AlertDelivery, FeedbackEntry, ForecastRecord, Note, PortfolioPosition, ResearchDocument, Transaction, User, ValidationMetric, WaitlistEntry, Watchlist, WatchlistItem
 from src.db.sqlite import initialize_database
 from src.db.session import get_session
-from src.auth import create_email_verification_otp, create_password_reset_otp, create_session_token, create_user, find_user_by_email, hash_password, read_session_token, verify_email_verification_otp, verify_password, verify_password_reset_otp
-from src.email_service import send_email_verification_otp, send_password_reset_otp
+from src.auth import (
+    create_account_action_otp,
+    create_email_verification_otp,
+    create_password_reset_otp,
+    create_session_token,
+    create_user,
+    find_user_by_email,
+    hash_password,
+    read_session_token,
+    verify_account_action_otp,
+    verify_email_verification_otp,
+    verify_password,
+    verify_password_reset_otp,
+)
+from src.email_service import (
+    send_account_deletion_otp,
+    send_email_verification_otp,
+    send_password_change_otp,
+    send_password_reset_otp,
+)
 import logging
 from src.portfolio_analytics import diversification_score, performers, risk_score
 from src.risk_metrics import historical_risk_metrics
@@ -291,6 +309,16 @@ class EmailVerificationRequest(BaseModel):
     otp: str = Field(pattern=r"^\d{6}$")
 
 
+class AccountPasswordChangeConfirm(BaseModel):
+    otp: str = Field(pattern=r"^\d{6}$")
+    new_password: str = Field(min_length=8, max_length=200)
+
+
+class AccountDeleteConfirm(BaseModel):
+    otp: str = Field(pattern=r"^\d{6}$")
+    confirmation: str = Field(min_length=1, max_length=20)
+
+
 GOOGLE_AUTHORIZATION_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
 GOOGLE_USERINFO_URL = "https://openidconnect.googleapis.com/v1/userinfo"
@@ -347,7 +375,7 @@ def google_start(response: Response) -> RedirectResponse:
 
 @app.get("/api/auth/google/callback")
 def google_callback(code: str | None = None, state: str | None = None, error: str | None = None, alphasage_google_state: str | None = Cookie(default=None)) -> RedirectResponse:
-    frontend_url = os.getenv("APP_BASE_URL", "http://localhost:3001")
+    frontend_url = os.getenv("APP_BASE_URL", "http://localhost:3000")
     if error or not code or not state or not secrets.compare_digest(state, alphasage_google_state or ""):
         return RedirectResponse(f"{frontend_url}/?auth_error=google_sign_in_failed")
     redirect_uri = os.getenv("GOOGLE_REDIRECT_URI", "http://localhost:8000/api/auth/google/callback")
@@ -489,6 +517,84 @@ def require_user(alphasage_session: str | None = Cookie(default=None)) -> User:
         if not user:
             raise HTTPException(status_code=401, detail="Session user not found")
         return user
+
+
+@app.post("/api/account/password/request-otp")
+def request_password_change_otp(http_request: Request, user: User = Depends(require_user)) -> dict:
+    """Send a purpose-bound 6-digit OTP to the signed-in user's email to confirm a password change."""
+    limit = _int_env("ACCOUNT_OTP_RATE_LIMIT_PER_HOUR", 5)
+    _enforce_rate_limit(
+        [f"acct_pw_otp:user:{user.id}", f"acct_pw_otp:ip:{_client_ip(http_request)}"],
+        limit,
+        "Password change OTP",
+    )
+    otp = create_account_action_otp(user.id, "change_password")
+    try:
+        send_password_change_otp(user.email, otp)
+    except Exception as exc:
+        logging.getLogger(__name__).exception("password_change_otp_email_failed")
+        raise HTTPException(
+            status_code=502,
+            detail="Could not send verification email right now. Please check mail settings or try again.",
+        ) from exc
+    return {"message": f"We sent a 6-digit verification code to {user.email}."}
+
+
+@app.post("/api/account/password/confirm")
+def confirm_password_change(payload: AccountPasswordChangeConfirm, user: User = Depends(require_user)) -> dict:
+    """Verify the purpose-bound OTP and update the signed-in user's password."""
+    if not verify_account_action_otp(user.id, "change_password", payload.otp):
+        raise HTTPException(status_code=400, detail="Verification code is invalid or expired")
+    with get_session() as session:
+        stored_user = session.get(User, user.id)
+        if not stored_user:
+            raise HTTPException(status_code=404, detail="Account not found")
+        stored_user.password_hash = hash_password(payload.new_password)
+        stored_user.updated_at = datetime.now(UTC)
+        session.commit()
+    return {"message": "Your password has been updated successfully."}
+
+
+@app.post("/api/account/delete/request-otp")
+def request_account_delete_otp(http_request: Request, user: User = Depends(require_user)) -> dict:
+    """Send a purpose-bound 6-digit OTP to confirm permanent account deletion."""
+    limit = _int_env("ACCOUNT_OTP_RATE_LIMIT_PER_HOUR", 5)
+    _enforce_rate_limit(
+        [f"acct_del_otp:user:{user.id}", f"acct_del_otp:ip:{_client_ip(http_request)}"],
+        limit,
+        "Account deletion OTP",
+    )
+    otp = create_account_action_otp(user.id, "delete_account")
+    try:
+        send_account_deletion_otp(user.email, otp)
+    except Exception as exc:
+        logging.getLogger(__name__).exception("account_deletion_otp_email_failed")
+        raise HTTPException(
+            status_code=502,
+            detail="Could not send deletion confirmation email right now. Please try again.",
+        ) from exc
+    return {"message": f"We sent a 6-digit confirmation code to {user.email}."}
+
+
+@app.post("/api/account/delete/confirm")
+def confirm_account_delete(
+    payload: AccountDeleteConfirm,
+    response: Response,
+    user: User = Depends(require_user),
+) -> dict:
+    """Verify the deletion OTP and DELETE confirmation word, then permanently remove the user and owned data."""
+    if payload.confirmation.strip().upper() != "DELETE":
+        raise HTTPException(status_code=400, detail="Please type DELETE to confirm permanent account removal.")
+    if not verify_account_action_otp(user.id, "delete_account", payload.otp):
+        raise HTTPException(status_code=400, detail="Verification code is invalid or expired")
+    with get_session() as session:
+        stored_user = session.get(User, user.id)
+        if not stored_user:
+            raise HTTPException(status_code=404, detail="Account not found")
+        session.delete(stored_user)
+        session.commit()
+    response.delete_cookie("alphasage_session")
+    return {"status": "deleted", "message": "Your AlphaSage account has been permanently deleted."}
 
 
 @app.get("/api/portfolio")

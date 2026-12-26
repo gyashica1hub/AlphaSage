@@ -144,6 +144,19 @@ CREATE TABLE IF NOT EXISTS email_verification_otps (
     created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS account_action_otps (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    purpose TEXT NOT NULL CHECK (purpose IN ('change_password', 'delete_account')),
+    otp_hash TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    used INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_account_action_otps_user_purpose ON account_action_otps(user_id, purpose, created_at);
+
 CREATE TABLE IF NOT EXISTS market_quotes (
     symbol TEXT PRIMARY KEY,
     payload TEXT NOT NULL,
