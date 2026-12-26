@@ -131,3 +131,8 @@ docker compose -f docker-compose.prod.yml --env-file .env.production up -d --bui
 
 ## Disclaimer
 For educational & portfolio research purposes only — not SEBI-registered investment advice. Market quotes may be delayed or unavailable depending on provider coverage.
+
+---
+
+## License & Ownership
+Copyright © 2026 **Yashica Gupta** — All Rights Reserved. Publicly viewable strictly for portfolio review and evaluation; see [LICENSE](LICENSE).
