@@ -1,0 +1,64 @@
+name: CD - Auto Deploy to Azure
+
+on:
+  workflow_run:
+    workflows: ["CI - Build & Check"]
+    types: [completed]
+    branches: [master]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event.workflow_run.conclusion == 'success'
+    steps:
+      - name: Check deployment secrets
+        id: check
+        env:
+          AZURE_VM_HOST: ${{ secrets.AZURE_VM_HOST }}
+          AZURE_VM_USER: ${{ secrets.AZURE_VM_USER }}
+          AZURE_VM_PASSWORD: ${{ secrets.AZURE_VM_PASSWORD }}
+          AZURE_VM_SSH_KEY: ${{ secrets.AZURE_VM_SSH_KEY }}
+        run: |
+          if [ -z "$AZURE_VM_HOST" ] || [ -z "$AZURE_VM_USER" ] || ( [ -z "$AZURE_VM_PASSWORD" ] && [ -z "$AZURE_VM_SSH_KEY" ] ); then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "Azure deploy secrets not configured yet — skipping auto-deploy cleanly."
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Deploy via SSH (with password)
+        if: steps.check.outputs.configured == 'true' && env.HAS_KEY == 'false'
+        env:
+          HAS_KEY: ${{ secrets.AZURE_VM_SSH_KEY != '' }}
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.AZURE_VM_HOST }}
+          username: ${{ secrets.AZURE_VM_USER }}
+          password: ${{ secrets.AZURE_VM_PASSWORD }}
+          command_timeout: 15m
+          script: |
+            set -e
+            cd ~/AlphaSage
+            git pull --ff-only origin master
+            docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
+            docker compose -f docker-compose.prod.yml ps
+
+      - name: Deploy via SSH (with private key)
+        if: steps.check.outputs.configured == 'true' && env.HAS_KEY == 'true'
+        env:
+          HAS_KEY: ${{ secrets.AZURE_VM_SSH_KEY != '' }}
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.AZURE_VM_HOST }}
+          username: ${{ secrets.AZURE_VM_USER }}
+          key: ${{ secrets.AZURE_VM_SSH_KEY }}
+          command_timeout: 15m
+          script: |
+            set -e
+            cd ~/AlphaSage
+            git pull --ff-only origin master
+            docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
+            docker compose -f docker-compose.prod.yml ps

@@ -47,23 +47,25 @@ services:
       - api
     restart: unless-stopped
 
-  # Optional background alert evaluator (uncomment to run every 5 minutes)
-  # alert-worker:
-  #   build:
-  #     context: .
-  #     dockerfile: Dockerfile.api
-  #   command: ["python", "-m", "src.alert_worker", "300"]
-  #   env_file:
-  #     - .env.production
-  #   environment:
-  #     ENVIRONMENT: production
-  #     DATABASE_URL: sqlite:////app/data/stocksense.db
-  #   volumes:
-  #     - alphasage_data:/app/data
-  #   depends_on:
-  #     api:
-  #       condition: service_healthy
-  #   restart: unless-stopped
+  # Background alert evaluator (runs every 5 minutes)
+  alert-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    command: ["python", "-m", "src.alert_worker", "300"]
+    env_file:
+      - .env.production
+    environment:
+      ENVIRONMENT: production
+      DATABASE_URL: sqlite:////app/data/stocksense.db
+    volumes:
+      - alphasage_data:/app/data
+    healthcheck:
+      disable: true
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
 
 volumes:
   alphasage_data:

@@ -16,10 +16,37 @@ const dmMono = DM_Mono({
   display: "swap",
 });
 
+const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://alphasage-app.eastasia.cloudapp.azure.com";
+
 export const metadata: Metadata = {
-  title: "AlphaSage — AI-Powered Investment Intelligence",
+  metadataBase: new URL(siteUrl),
+  title: "AlphaSage — Investment Intelligence Platform",
   description:
-    "Track portfolios, evaluate historical risk, explore global markets, and run cited investment research in one sleek workspace.",
+    "Track Indian (NSE/BSE) and US equities, analyze portfolio risk, follow market news, and explore source-backed research in one clean workspace.",
+  openGraph: {
+    title: "AlphaSage — Research smarter. Move with clarity.",
+    description:
+      "Track Indian (NSE/BSE) and US equities, analyze portfolio risk, set price alerts, and explore source-backed research. Try the live demo instantly.",
+    url: "/",
+    siteName: "AlphaSage",
+    type: "website",
+    locale: "en_IN",
+    images: [
+      {
+        url: "/og-preview.png",
+        width: 1200,
+        height: 630,
+        alt: "AlphaSage — Investment Intelligence Platform",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "AlphaSage — Research smarter. Move with clarity.",
+    description:
+      "Track Indian (NSE/BSE) and US equities, portfolio risk, curated news & smart alerts in one sleek workspace.",
+    images: ["/og-preview.png"],
+  },
 };
 
 export const viewport: Viewport = {

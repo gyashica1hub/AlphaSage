@@ -91,7 +91,7 @@ def send_account_deletion_otp(recipient: str, otp: str) -> None:
 
 
 def send_alert_email(recipient: str, symbol: str, body: str) -> None:
-    subject = f"AlphaSage alert: {symbol}"
+    subject = f"AlphaSage | Price Alert: {symbol}"
     if os.getenv("EMAIL_PROVIDER", "gmail").lower() == "resend":
         api_key = os.getenv("RESEND_API_KEY")
         sender = _format_sender(os.getenv("MAIL_FROM", "onboarding@resend.dev"))
