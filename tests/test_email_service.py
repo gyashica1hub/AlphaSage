@@ -17,14 +17,14 @@ def test_format_sender_adds_alphasage_display_name() -> None:
 
 
 def test_build_simple_otp_text_format() -> None:
-    body = _build_simple_otp_text("332046", "You requested to reset your password for AlphaSage.")
+    body = _build_simple_otp_text("332046", "We received a request to reset the password for your AlphaSage account.")
     assert body == (
-        "Hi,\n\n"
-        "You requested to reset your password for AlphaSage.\n\n"
-        "Your OTP is: 332046\n\n"
-        "This code will expire in 10 minutes. If you did not request this, please ignore this email.\n\n"
-        "Regards,\n"
-        "AlphaSage"
+        "Hello,\n\n"
+        "We received a request to reset the password for your AlphaSage account.\n\n"
+        "One-time passcode: 332046\n\n"
+        "Enter this code in the app to continue. It remains valid for 10 minutes and can only be used once.\n\n"
+        "Didn't make this request? No action is needed — your account stays safe.\n\n"
+        "— The AlphaSage Team"
     )
 
 
@@ -44,10 +44,10 @@ def test_send_email_verification_otp_smtp_plain_text(monkeypatch) -> None:
 
     assert len(sent) == 1
     msg = sent[0]
-    assert msg["Subject"] == "Verification code - AlphaSage"
+    assert msg["Subject"] == "AlphaSage | Verify Your Email"
     assert msg["From"] == "AlphaSage <alphasage.noreply@gmail.com>"
     assert not msg.is_multipart()
-    assert "Your OTP is: 434603" in msg.get_content()
+    assert "One-time passcode: 434603" in msg.get_content()
 
 
 def test_send_password_reset_otp_resend_plain_text(monkeypatch) -> None:
@@ -69,8 +69,8 @@ def test_send_password_reset_otp_resend_plain_text(monkeypatch) -> None:
 
     assert captured["url"] == "https://api.resend.com/emails"
     assert captured["json"]["from"] == "AlphaSage <noreply@alphasage.app>"
-    assert captured["json"]["subject"] == "Password reset code - AlphaSage"
-    assert "Your OTP is: 812345" in captured["json"]["text"]
+    assert captured["json"]["subject"] == "AlphaSage | Password Reset Code"
+    assert "One-time passcode: 812345" in captured["json"]["text"]
     assert "html" not in captured["json"]
 
 
@@ -90,6 +90,6 @@ def test_send_account_deletion_otp_smtp_plain_text(monkeypatch) -> None:
 
     assert len(sent) == 1
     msg = sent[0]
-    assert msg["Subject"] == "Account deletion code - AlphaSage"
+    assert msg["Subject"] == "AlphaSage | Confirm Account Deletion"
     assert "permanently delete your AlphaSage account" in msg.get_content()
-    assert "Your OTP is: 009459" in msg.get_content()
+    assert "One-time passcode: 009459" in msg.get_content()

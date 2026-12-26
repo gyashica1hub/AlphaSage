@@ -17,15 +17,15 @@ def _format_sender(sender: str) -> str:
 
 
 def _build_simple_otp_text(otp: str, action_line: str) -> str:
-    """Minimal, human-readable plain-text OTP email."""
+    """Clean, minimal, plain-text OTP email in AlphaSage's voice."""
     code = str(otp).strip()
     return (
-        "Hi,\n\n"
+        "Hello,\n\n"
         f"{action_line}\n\n"
-        f"Your OTP is: {code}\n\n"
-        "This code will expire in 10 minutes. If you did not request this, please ignore this email.\n\n"
-        "Regards,\n"
-        "AlphaSage"
+        f"One-time passcode: {code}\n\n"
+        "Enter this code in the app to continue. It remains valid for 10 minutes and can only be used once.\n\n"
+        "Didn't make this request? No action is needed — your account stays safe.\n\n"
+        "— The AlphaSage Team"
     )
 
 
@@ -37,16 +37,16 @@ def send_password_reset_email(recipient: str, reset_url: str) -> None:
         raise RuntimeError("Mail settings are not configured")
 
     message = EmailMessage()
-    message["Subject"] = "Reset password - AlphaSage"
+    message["Subject"] = "AlphaSage | Reset Your Password"
     message["From"] = sender
     message["To"] = recipient
     message.set_content(
-        "Hi,\n\n"
-        "You requested to reset your password for AlphaSage.\n\n"
-        f"Reset your password here: {reset_url}\n\n"
-        "This link will expire in 30 minutes. If you did not request this, please ignore this email.\n\n"
-        "Regards,\n"
-        "AlphaSage"
+        "Hello,\n\n"
+        "We received a request to reset your AlphaSage password.\n\n"
+        f"Use this link to set a new password:\n{reset_url}\n\n"
+        "This link remains valid for 30 minutes.\n\n"
+        "Didn't make this request? No action is needed — your account stays safe.\n\n"
+        "— The AlphaSage Team"
     )
     with smtplib.SMTP("smtp.gmail.com", 587, timeout=15) as smtp:
         smtp.starttls()
@@ -58,8 +58,8 @@ def send_password_reset_otp(recipient: str, otp: str) -> None:
     send_otp_email(
         recipient,
         otp,
-        "Password reset code - AlphaSage",
-        "You requested to reset your password for AlphaSage.",
+        "AlphaSage | Password Reset Code",
+        "We received a request to reset the password for your AlphaSage account.",
     )
 
 
@@ -67,8 +67,8 @@ def send_email_verification_otp(recipient: str, otp: str) -> None:
     send_otp_email(
         recipient,
         otp,
-        "Verification code - AlphaSage",
-        "You requested to verify your email for AlphaSage.",
+        "AlphaSage | Verify Your Email",
+        "Welcome to AlphaSage — please confirm your email address to activate your workspace.",
     )
 
 
@@ -76,8 +76,8 @@ def send_password_change_otp(recipient: str, otp: str) -> None:
     send_otp_email(
         recipient,
         otp,
-        "Password change code - AlphaSage",
-        "You requested to change your password for AlphaSage.",
+        "AlphaSage | Confirm Password Change",
+        "We received a request to update the password on your AlphaSage account.",
     )
 
 
@@ -85,8 +85,8 @@ def send_account_deletion_otp(recipient: str, otp: str) -> None:
     send_otp_email(
         recipient,
         otp,
-        "Account deletion code - AlphaSage",
-        "You requested to permanently delete your AlphaSage account.",
+        "AlphaSage | Confirm Account Deletion",
+        "We received a request to permanently delete your AlphaSage account.",
     )
 
 
@@ -146,8 +146,8 @@ def send_password_reset_otp_resend(recipient: str, otp: str) -> None:
     send_otp_email_resend(
         recipient,
         otp,
-        "Password reset code - AlphaSage",
-        "You requested to reset your password for AlphaSage.",
+        "AlphaSage | Password Reset Code",
+        "We received a request to reset the password for your AlphaSage account.",
     )
 
 
