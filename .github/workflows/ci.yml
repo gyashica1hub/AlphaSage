@@ -1,9 +1,5 @@
 name: CI - Build & Check
 
-# Jab bhi main branch pe code push ya PR ho, ye pipeline automatically chalega.
-# Interview mein bolna: "Maine CI/CD pipeline setup kiya hai jo har commit pe
-# automatically code check karta hai - production engineering practice hai."
-
 on:
   push:
     branches: [ master, main ]
@@ -11,8 +7,11 @@ on:
     branches: [ master, main ]
 
 jobs:
-  syntax-check:
+  backend-check:
     runs-on: ubuntu-latest
+    env:
+      SESSION_SECRET: ci-test-session-secret-not-for-production
+      ENVIRONMENT: test
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -21,29 +20,61 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements-api.txt
 
-      - name: Install dependencies (core only, fast check)
+      - name: Install dependencies (lean API + test tools)
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
-          pip install pytest ruff mypy
+          pip install -r requirements-api.txt
+          pip install pytest ruff mypy httpx
 
       - name: Python syntax check (all files)
-        run: |
-          python -m compileall -q app.py api src tests
+        run: python -m compileall -q app.py api src tests
+
       - name: Run tests
         run: python -m pytest
-      - name: Run formatter and linter checks
-        run: ruff check .
-      - name: Run type checks
-        run: mypy api/main.py src/market_data.py src/market_cache.py src/market_refresh.py --ignore-missing-imports --follow-imports=skip
 
-  docker-build:
+      - name: Run linter checks
+        run: ruff check .
+
+      - name: Run type checks
+        run: mypy api/main.py src/market_data.py src/market_cache.py src/market_refresh.py src/portfolio_manager.py --ignore-missing-imports --follow-imports=skip
+
+  frontend-check:
     runs-on: ubuntu-latest
-    needs: syntax-check
+    defaults:
+      run:
+        working-directory: frontend
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Build Docker image
-        run: docker build -t stock-ai-dashboard:test .
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript typecheck
+        run: npm run typecheck
+
+      - name: ESLint check
+        run: npm run lint
+
+  docker-build:
+    runs-on: ubuntu-latest
+    needs: [backend-check, frontend-check]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Build FastAPI production image
+        run: docker build -f Dockerfile.api -t alphasage-api:test .
+
+      - name: Build Next.js production image
+        run: docker build -f frontend/Dockerfile -t alphasage-frontend:test ./frontend

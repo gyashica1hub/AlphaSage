@@ -1,5 +1,6 @@
 """End-to-end tests for OTP-verified password change and permanent account deletion."""
 
+import os
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
@@ -12,10 +13,14 @@ from src.db.models import User
 from src.rate_limit import rate_limiter
 
 
+os.environ.setdefault("SESSION_SECRET", "test-session-secret-for-account-actions")
 client = TestClient(app)
 
 
 def _create_and_login(email: str, password: str = "OldPass123!") -> str:
+    os.environ.setdefault("SESSION_SECRET", "test-session-secret-for-account-actions")
+    if not os.environ.get("SESSION_SECRET"):
+        os.environ["SESSION_SECRET"] = "test-session-secret-for-account-actions"
     initialize_database()
     rate_limiter._buckets.clear()
     existing = find_user_by_email(email)
