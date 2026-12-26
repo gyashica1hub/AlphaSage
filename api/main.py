@@ -8,7 +8,7 @@ import os
 import re
 import secrets
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -24,7 +24,8 @@ from dotenv import load_dotenv
 
 from src.fetch_prices import get_historical_data, get_portfolio_value_history, get_portfolio_with_live_prices
 from src.logging_config import configure_logging
-from src.db.models import Alert, AlertDelivery, FeedbackEntry, ForecastRecord, Note, PortfolioPosition, ResearchDocument, Transaction, User, ValidationMetric, WaitlistEntry, Watchlist, WatchlistItem
+from sqlalchemy import func
+from src.db.models import Alert, AlertDelivery, FeedbackEntry, ForecastRecord, Note, Portfolio, PortfolioPosition, ResearchDocument, Transaction, User, ValidationMetric, WaitlistEntry, Watchlist, WatchlistItem
 from src.db.sqlite import initialize_database
 from src.db.session import get_session
 from src.auth import (
@@ -342,6 +343,24 @@ def register(payload: RegisterRequest, response: Response) -> dict:
     return {"id": user.id, "email": user.email, "display_name": user.display_name, "email_verified": False}
 
 
+def _touch_user_activity(user_id: str) -> None:
+    """Update user's last_active_at at most once every 5 minutes to avoid unnecessary SQLite writes."""
+    now = datetime.now(UTC)
+    try:
+        with get_session() as session:
+            user = session.get(User, user_id)
+            if not user:
+                return
+            prev = user.last_active_at
+            if prev is not None and prev.tzinfo is None:
+                prev = prev.replace(tzinfo=UTC)
+            if prev is None or (now - prev).total_seconds() >= 300:
+                user.last_active_at = now
+                session.commit()
+    except Exception:
+        logging.getLogger(__name__).debug("user_activity_touch_skipped", exc_info=True)
+
+
 @app.post("/api/auth/login")
 def login(payload: LoginRequest, response: Response) -> dict:
     user = find_user_by_email(payload.email)
@@ -349,6 +368,7 @@ def login(payload: LoginRequest, response: Response) -> dict:
         raise HTTPException(status_code=401, detail="Invalid email or password")
     if not user.email_verified:
         raise HTTPException(status_code=403, detail="Please verify your email before signing in")
+    _touch_user_activity(user.id)
     response.set_cookie("alphasage_session", create_session_token(user.id), **_cookie_options(604800))
     return {"id": user.id, "email": user.email, "display_name": user.display_name, "is_admin": _is_admin_user(user)}
 
@@ -427,6 +447,7 @@ def current_user(alphasage_session: str | None = Cookie(default=None)) -> dict:
         user = session.get(User, user_id)
         if not user:
             raise HTTPException(status_code=401, detail="Session user not found")
+        _touch_user_activity(user.id)
         return {"id": user.id, "email": user.email, "display_name": user.display_name, "is_admin": _is_admin_user(user)}
 
 
@@ -798,6 +819,10 @@ def admin_validation_summary(
     """Admin-only aggregate validation counts + anonymous feedback & separate waitlist entries."""
     _require_admin(x_admin_token, authorization, alphasage_session)
 
+    now = datetime.now(UTC)
+    day_ago = now - timedelta(hours=24)
+    week_ago = now - timedelta(days=7)
+
     with get_session() as session:
         rows = session.query(ValidationMetric).all()
         counts = {name: 0 for name in ALLOWED_METRIC_EVENTS}
@@ -813,8 +838,73 @@ def admin_validation_summary(
         for item in waitlist_rows:
             feature_breakdown[item.feature_interest] = feature_breakdown.get(item.feature_interest, 0) + 1
 
+        all_users = session.query(User).order_by(User.created_at.desc()).all()
+        verified_users = 0
+        new_users_7d = 0
+        active_users_24h = 0
+        active_users_7d = 0
+
+        for u in all_users:
+            if u.email_verified:
+                verified_users += 1
+            created = u.created_at if u.created_at.tzinfo else u.created_at.replace(tzinfo=UTC)
+            if created >= week_ago:
+                new_users_7d += 1
+            if u.last_active_at:
+                last_act = u.last_active_at if u.last_active_at.tzinfo else u.last_active_at.replace(tzinfo=UTC)
+                if last_act >= day_ago:
+                    active_users_24h += 1
+                if last_act >= week_ago:
+                    active_users_7d += 1
+
+        holdings_by_user = dict(
+            session.query(Portfolio.user_id, func.count(PortfolioPosition.id))
+            .join(PortfolioPosition, PortfolioPosition.portfolio_id == Portfolio.id)
+            .group_by(Portfolio.user_id)
+            .all()
+        )
+        watchlists_by_user = dict(
+            session.query(Watchlist.user_id, func.count(Watchlist.id))
+            .group_by(Watchlist.user_id)
+            .all()
+        )
+        alerts_by_user = dict(
+            session.query(Alert.user_id, func.count(Alert.id))
+            .group_by(Alert.user_id)
+            .all()
+        )
+        holdings_total = sum(holdings_by_user.values())
+        watchlists_total = sum(watchlists_by_user.values())
+        alerts_total = sum(alerts_by_user.values())
+        research_docs_total = session.query(func.count(ResearchDocument.id)).scalar() or 0
+
     return {
         "counts": counts,
+        "platform_stats": {
+            "total_users": len(all_users),
+            "verified_users": verified_users,
+            "new_users_7d": new_users_7d,
+            "active_users_24h": active_users_24h,
+            "active_users_7d": active_users_7d,
+            "holdings_count": holdings_total,
+            "watchlists_count": watchlists_total,
+            "alerts_count": alerts_total,
+            "research_docs_count": research_docs_total,
+        },
+        "users": [
+            {
+                "id": u.id,
+                "display_name": u.display_name,
+                "email": u.email,
+                "email_verified": bool(u.email_verified),
+                "created_at": u.created_at.isoformat(),
+                "last_active_at": u.last_active_at.isoformat() if u.last_active_at else None,
+                "holdings_count": int(holdings_by_user.get(u.id, 0)),
+                "watchlists_count": int(watchlists_by_user.get(u.id, 0)),
+                "alerts_count": int(alerts_by_user.get(u.id, 0)),
+            }
+            for u in all_users[:200]
+        ],
         "waitlist_feature_breakdown": feature_breakdown,
         "recent_feedback": [
             {
