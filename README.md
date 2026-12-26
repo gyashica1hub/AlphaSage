@@ -10,10 +10,11 @@
   <img src="https://img.shields.io/badge/Next.js-15.5-000000?logo=next.js&logoColor=white" alt="Next.js">
   <img src="https://img.shields.io/badge/FastAPI-Python_3.11+-009688?logo=fastapi&logoColor=white" alt="FastAPI">
   <img src="https://img.shields.io/badge/Framer_Motion-60fps-FF0080" alt="Framer Motion">
-  <img src="https://img.shields.io/badge/Deploy-AWS_Docker_Compose-232F3E?logo=amazonaws&logoColor=white" alt="AWS">
+  <img src="https://img.shields.io/badge/Deploy-Azure_%26_AWS_Ready-0078D4?logo=docker&logoColor=white" alt="Azure & AWS Ready">
+  <img src="https://img.shields.io/badge/HTTPS-Caddy_Auto_TLS-1F88C0?logo=caddy&logoColor=white" alt="Caddy HTTPS">
 </p>
 
-> **Live Demo:** `https://your-alphasage-domain.com` *(update after AWS launch — see [DEPLOY_AWS.md](DEPLOY_AWS.md))*
+> **Live Demo:** **[https://alphasage.20-2-80-36.sslip.io](https://alphasage.20-2-80-36.sslip.io)** *(hosted 24/7 via Docker Compose + Caddy HTTPS on Azure Ubuntu 24.04; AWS Lightsail/EC2 ready — see [DEPLOY_AWS.md](DEPLOY_AWS.md))*
 > Click **"Explore live demo — no sign-up"** on the landing screen to explore a preloaded, strictly client-side sandbox portfolio (zero backend writes).
 
 ---
@@ -25,7 +26,7 @@
 - **Live System Health & Architecture View** — Exposes safe, non-sensitive runtime telemetry (`GET /health`, client-measured round-trip latency, 2-tier cache hit rate, upstream fallback status).
 - **Source-Aware Market Data Chain** — Ordered failover across **Indian API → Finnhub → Yahoo Finance** with in-memory + persistent SQLite caching; unavailable quotes are never fabricated.
 - **Bounded Citation-First AI Supervisor** — Parallel Research & Risk agents ([src/agent_analysis.py](src/agent_analysis.py)) with tool allowlisting, timeouts, retries, and URL citation validation.
-- **Multi-Tenant Security & Isolation** — Argon2 password hashing, HTTP-only signed session cookies, OTP email verification/reset, Google OAuth, and 4 dedicated tenant-isolation test suites.
+- **Multi-Tenant Security & Privacy-by-Design** — Argon2 password hashing, HTTP-only signed session cookies, purpose-bound 6-digit OTP email verification (signup, reset, password change, and permanent account deletion), Google OAuth, per-user/IP rate limiting, and a **100% anonymous feedback inbox** (`/admin`) storing zero user IDs, emails, or IPs.
 
 ---
 
@@ -71,7 +72,7 @@ flowchart LR
 
 | Decision | Why We Chose It | Trade-off |
 |---|---|---|
-| **Docker Compose + Caddy + SQLite on AWS Lightsail/EC2** | Predictable flat cost (~$7–$12/mo), automatic TLS, zero cold starts, single-command deploy. | Single-node vertical scaling; swap `DATABASE_URL` to RDS/Postgres for multi-instance scale-out. |
+| **Cloud-agnostic Docker Compose + Caddy + SQLite** | Runs identically on **Azure Ubuntu VMs** (current live host) or **AWS Lightsail/EC2** — automatic Let's Encrypt TLS, zero cold starts, single-command deploy. | Single-node vertical scaling; swap `DATABASE_URL` to RDS/Azure Postgres for multi-instance scale-out. |
 | **Lean `requirements-api.txt`** | Removes `tensorflow`, `shap`, and `streamlit` from the FastAPI image (~8× smaller image & faster cold builds). | Legacy LSTM Streamlit prototype (`app.py`) stays isolated in `requirements.txt`. |
 | **Client-side Demo Sandbox** | Recruiters can evaluate every feature immediately with zero auth friction or polluted DB rows. | Demo edits stay in browser memory and reset on reload. |
 | **HTTP-only signed cookies over `localStorage` JWTs** | Mitigates XSS token theft; seamless browser session handling across views. | Requires explicit `CORS_ORIGINS` and `COOKIE_SECURE=true` in production (configured via env). |
@@ -114,9 +115,9 @@ npm --prefix frontend run build
 
 ---
 
-## Deploy to AWS
+## Deploy (Cloud-Agnostic: Azure VM / AWS Lightsail / EC2)
 
-See the step-by-step guide in **[DEPLOY_AWS.md](DEPLOY_AWS.md)** using:
+Currently live on an **Azure for Students Ubuntu 24.04 VM** (`Standard_B2ts_v2`, East Asia) with automatic Let's Encrypt HTTPS. The exact same setup deploys identically on **AWS Lightsail/EC2** — see **[DEPLOY_AWS.md](DEPLOY_AWS.md)** using:
 - [Dockerfile.api](Dockerfile.api) (non-root lean FastAPI container)
 - [frontend/Dockerfile](frontend/Dockerfile) (multi-stage Next.js standalone)
 - [docker-compose.prod.yml](docker-compose.prod.yml) & [Caddyfile](Caddyfile)
@@ -129,4 +130,4 @@ docker compose -f docker-compose.prod.yml --env-file .env.production up -d --bui
 ---
 
 ## Disclaimer
-AlphaSage is an educational investment research tool, not a broker or registered investment advisor. Market quotes may be delayed or unavailable depending on provider coverage.
+For educational & portfolio research purposes only — not SEBI-registered investment advice. Market quotes may be delayed or unavailable depending on provider coverage.
