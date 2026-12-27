@@ -175,13 +175,17 @@ export function normalizePortfolio(data: any): PortfolioResponse {
 
 export function formatMoney(value: number | null | undefined, currency = "INR (₹)", decimals = 0): string {
   if (value == null || Number.isNaN(value)) return "—";
+  const opts = {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  };
   if (currency.startsWith("USD")) {
-    return `$${value.toLocaleString("en-US", { maximumFractionDigits: decimals })}`;
+    return `$${value.toLocaleString("en-US", opts)}`;
   }
   if (currency.startsWith("EUR")) {
-    return `€${value.toLocaleString("de-DE", { maximumFractionDigits: decimals })}`;
+    return `€${value.toLocaleString("de-DE", opts)}`;
   }
-  return `₹${value.toLocaleString("en-IN", { maximumFractionDigits: decimals })}`;
+  return `₹${value.toLocaleString("en-IN", opts)}`;
 }
 
 export function formatMarketPointDate(value: string): string {

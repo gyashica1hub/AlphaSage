@@ -572,7 +572,20 @@ export function PortfolioView({
                 </div>
                 <span className="muted hide-mobile">{holding.sector}</span>
                 <span className={holding.price === "Unavailable" ? "muted" : ""}>{holding.price}</span>
-                <span className={holding.tone}>{holding.return}</span>
+                <div style={{ display: "grid", gap: 2 }}>
+                  <span className={holding.tone} style={{ fontWeight: 600 }}>
+                    {holding.return}
+                  </span>
+                  {holding.pnl != null && (
+                    <small
+                      className={holding.pnl < 0 ? "negative" : "positive"}
+                      style={{ fontSize: 11.5, fontFamily: "var(--font-mono)", fontWeight: 500 }}
+                    >
+                      {holding.pnl >= 0 ? "+" : ""}
+                      {formatMoney(holding.pnl, currency, 2)}
+                    </small>
+                  )}
+                </div>
                 <div className="allocation hide-mobile">
                   <span>{holding.weight}</span>
                   <i>

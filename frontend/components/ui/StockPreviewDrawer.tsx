@@ -143,7 +143,7 @@ function StockCandleChart({ details }: { details: StockDetails }) {
         <span className={rangeReturnPct != null && rangeReturnPct < 0 ? "negative" : "positive"}>
           {rangeReturnPct == null
             ? "—"
-            : `${rangeReturnPct >= 0 ? "+" : ""}${rangeReturnPct.toFixed(2)}%`}
+            : `${range} chart: ${rangeReturnPct >= 0 ? "+" : ""}${rangeReturnPct.toFixed(2)}%`}
         </span>
       </div>
     </div>
@@ -217,10 +217,91 @@ export function StockPreviewDrawer({
             {details.change_pct != null && (
               <small className={details.change_pct < 0 ? "negative" : "positive"}>
                 {details.change_pct >= 0 ? "+" : ""}
-                {details.change_pct.toFixed(2)}%
+                {details.change_pct.toFixed(2)}% today
               </small>
             )}
           </div>
+
+          {(() => {
+            const isInr = details.symbol.endsWith(".NS") || details.symbol.endsWith(".BO");
+            const cur = isInr ? "₹" : "$";
+            const fmt = (val: number) =>
+              `${cur}${val.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+            const avgBuy = details.purchase_price;
+            const qty = details.holding_quantity ?? null;
+            if (avgBuy == null) return null;
+            const livePrice = details.price;
+            const perSharePnl = livePrice != null ? livePrice - avgBuy : null;
+            const computedInvested = details.holding_invested ?? (qty != null ? qty * avgBuy : null);
+            const computedCurrent =
+              livePrice != null && qty != null
+                ? livePrice * qty
+                : details.holding_current_value ?? null;
+            const computedPnl =
+              computedCurrent != null && computedInvested != null
+                ? computedCurrent - computedInvested
+                : details.holding_pnl ?? null;
+            const computedPct =
+              computedPnl != null && computedInvested
+                ? (computedPnl / computedInvested) * 100
+                : perSharePnl != null && avgBuy > 0
+                  ? (perSharePnl / avgBuy) * 100
+                  : details.holding_pnl_pct ?? null;
+            const positive = (computedPnl ?? perSharePnl ?? 0) >= 0;
+            const accent = positive ? "#16a34a" : "#dc2626";
+            const bg = positive ? "rgba(22, 163, 74, 0.08)" : "rgba(220, 38, 38, 0.08)";
+            const border = positive ? "rgba(22, 163, 74, 0.28)" : "rgba(220, 38, 38, 0.28)";
+            return (
+              <div
+                style={{
+                  marginTop: 10,
+                  marginBottom: 10,
+                  padding: "10px 12px",
+                  borderRadius: 12,
+                  background: bg,
+                  border: `1px solid ${border}`,
+                  display: "grid",
+                  gap: 6,
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
+                  <span style={{ fontSize: 10, fontFamily: "var(--font-mono)", letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--muted)" }}>
+                    Your Position P&amp;L
+                  </span>
+                  {computedPnl != null ? (
+                    <strong style={{ color: accent, fontSize: 15, fontFamily: "var(--font-mono)" }}>
+                      {computedPnl >= 0 ? "+" : ""}{fmt(computedPnl)}
+                      {computedPct != null && (
+                        <span style={{ fontSize: 12, marginLeft: 6 }}>
+                          ({computedPct >= 0 ? "+" : ""}{computedPct.toFixed(2)}%)
+                        </span>
+                      )}
+                    </strong>
+                  ) : perSharePnl != null ? (
+                    <strong style={{ color: accent, fontSize: 14, fontFamily: "var(--font-mono)" }}>
+                      {perSharePnl >= 0 ? "+" : ""}{fmt(perSharePnl)} / sh
+                      {computedPct != null && (
+                        <span style={{ fontSize: 12, marginLeft: 6 }}>
+                          ({computedPct >= 0 ? "+" : ""}{computedPct.toFixed(2)}%)
+                        </span>
+                      )}
+                    </strong>
+                  ) : (
+                    <span style={{ fontSize: 12, color: "var(--muted)" }}>Loading live price…</span>
+                  )}
+                </div>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "6px 14px", fontSize: 11.5, color: "var(--muted)", fontFamily: "var(--font-mono)" }}>
+                  {qty != null && <span>Qty: <b style={{ color: "var(--text)" }}>{qty} sh</b></span>}
+                  <span>Avg buy: <b style={{ color: "var(--text)" }}>{fmt(avgBuy)}</b></span>
+                  {computedInvested != null && <span>Invested: <b style={{ color: "var(--text)" }}>{fmt(computedInvested)}</b></span>}
+                  {computedCurrent != null && <span>Current: <b style={{ color: "var(--text)" }}>{fmt(computedCurrent)}</b></span>}
+                  {perSharePnl != null && qty != null && (
+                    <span>Per share: <b style={{ color: accent }}>{perSharePnl >= 0 ? "+" : ""}{fmt(perSharePnl)}</b></span>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
 
           {(details.history || []).length > 1 && <StockCandleChart details={details} />}
 

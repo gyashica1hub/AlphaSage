@@ -116,6 +116,11 @@ export type StockDetails = StockOption & {
   };
   corporate_actions?: { date: string; type: string; value: number }[];
   purchase_price?: number | null;
+  holding_quantity?: number | null;
+  holding_invested?: number | null;
+  holding_current_value?: number | null;
+  holding_pnl?: number | null;
+  holding_pnl_pct?: number | null;
   history?: StockHistoryPoint[];
   intraday_history?: StockHistoryPoint[];
   benchmark?: StockHistoryPoint[];

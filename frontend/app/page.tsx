@@ -281,28 +281,56 @@ export default function Home() {
 
   const inspectStock = useCallback((symbol: string, name: string, purchasePrice?: number) => {
     setStockDetailsExpanded(false);
+    const owned = portfolio?.holdings.find((h) => h.symbol.toUpperCase() === symbol.toUpperCase());
+    const positionContext = owned
+      ? {
+          purchase_price: purchasePrice ?? owned.avg_buy_price ?? null,
+          holding_quantity: owned.quantity ?? null,
+          holding_invested: owned.invested_value ?? null,
+          holding_current_value: owned.current_value ?? null,
+          holding_pnl: owned.pnl ?? null,
+          holding_pnl_pct: owned.pnl_pct ?? null,
+        }
+      : { purchase_price: purchasePrice ?? null };
     if (demoMode) {
       setStockDetailsLoading(false);
-      setStockDetails(buildDemoStockDetails(symbol, name, purchasePrice));
+      setStockDetails({
+        ...buildDemoStockDetails(symbol, name, positionContext.purchase_price ?? undefined),
+        ...positionContext,
+      });
       return;
     }
     setStockDetailsLoading(true);
-    setStockDetails({ symbol, name, sector: "Other", status: "Loading…", purchase_price: purchasePrice ?? null });
+    setStockDetails({
+      symbol,
+      name,
+      sector: owned?.sector || "Other",
+      status: "Loading…",
+      price: owned?.current_price ?? null,
+      ...positionContext,
+    });
     apiFetch<StockDetails>(`/stocks/dashboard?symbol=${encodeURIComponent(symbol)}`)
       .then((data) =>
         setStockDetails({
           ...data,
           symbol,
           name: data.name || name,
-          sector: data.sector || "Other",
-          purchase_price: purchasePrice ?? null,
+          sector: data.sector || owned?.sector || "Other",
+          ...positionContext,
         })
       )
       .catch(() =>
-        setStockDetails({ symbol, name, sector: "Other", status: "Details unavailable", purchase_price: purchasePrice ?? null })
+        setStockDetails({
+          symbol,
+          name,
+          sector: owned?.sector || "Other",
+          status: "Details unavailable",
+          price: owned?.current_price ?? null,
+          ...positionContext,
+        })
       )
       .finally(() => setStockDetailsLoading(false));
-  }, [demoMode]);
+  }, [demoMode, portfolio]);
 
   // Restore saved active page & handle URL query params
   useEffect(() => {
