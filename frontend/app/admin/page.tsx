@@ -14,7 +14,6 @@ import {
   Search,
   ShieldCheck,
   Sun,
-  Users,
 } from "lucide-react";
 import { getApiBase } from "../../lib/api";
 import { AlphaSageLogo } from "../../components/ui/AlphaSageLogo";
@@ -46,18 +45,6 @@ type WaitlistRow = {
   created_at: string;
 };
 
-type UserRow = {
-  id: string;
-  display_name?: string | null;
-  email: string;
-  email_verified: boolean;
-  created_at: string;
-  last_active_at?: string | null;
-  holdings_count: number;
-  watchlists_count: number;
-  alerts_count: number;
-};
-
 type PlatformStats = {
   total_users: number;
   verified_users: number;
@@ -79,7 +66,6 @@ type AdminSummary = {
     waitlist_signups: number;
   };
   platform_stats?: PlatformStats;
-  users?: UserRow[];
   waitlist_feature_breakdown: Record<string, number>;
   recent_feedback: FeedbackRow[];
   waitlist_entries: WaitlistRow[];
@@ -106,7 +92,7 @@ function downloadCsv(filename: string, headers: string[], rows: (string | number
 
 export default function AdminInboxPage() {
   const [theme, setTheme] = useState<"dark" | "light">("dark");
-  const [tab, setTab] = useState<"users" | "feedback" | "waitlist">("users");
+  const [tab, setTab] = useState<"feedback" | "waitlist">("feedback");
   const [token, setToken] = useState("");
   const [tokenInput, setTokenInput] = useState("");
   const [summary, setSummary] = useState<AdminSummary | null>(null);
@@ -240,31 +226,8 @@ export default function AdminInboxPage() {
     });
   }, [search, summary]);
 
-  const filteredUsers = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return (summary?.users || []).filter((item) => {
-      if (!q) return true;
-      return `${item.display_name || ""} ${item.email}`.toLowerCase().includes(q);
-    });
-  }, [search, summary]);
-
   const handleExport = () => {
-    if (tab === "users") {
-      downloadCsv(
-        "alphasage-users.csv",
-        ["display_name", "email", "verified", "holdings", "watchlists", "alerts", "joined_at", "last_active_at"],
-        filteredUsers.map((u) => [
-          u.display_name || "",
-          u.email,
-          u.email_verified ? "yes" : "no",
-          u.holdings_count,
-          u.watchlists_count,
-          u.alerts_count,
-          u.created_at,
-          u.last_active_at || "",
-        ])
-      );
-    } else if (tab === "feedback") {
+    if (tab === "feedback") {
       downloadCsv(
         "alphasage-anonymous-feedback.csv",
         ["id", "category", "status", "page", "message", "created_at"],
@@ -284,7 +247,7 @@ export default function AdminInboxPage() {
     ? [
         {
           label: "Total users",
-          value: summary.platform_stats?.total_users ?? summary.users?.length ?? 0,
+          value: summary.platform_stats?.total_users ?? 0,
           hint: `${summary.platform_stats?.verified_users ?? 0} verified accounts`,
         },
         {
@@ -394,7 +357,7 @@ export default function AdminInboxPage() {
             <div className="anon-badge" style={{ width: "max-content", maxWidth: "100%" }}>
               <Lock size={13} />
               <span>
-                Privacy-by-design: Feedback entries store zero user IDs, emails, names, IPs, or session identifiers. Waitlist emails live in a strictly separate table.
+                Privacy-by-design: Usage KPIs show aggregate counts only — no user names or emails are displayed here. Feedback stores zero user IDs, emails, names, IPs, or session identifiers.
               </span>
             </div>
 
@@ -412,13 +375,6 @@ export default function AdminInboxPage() {
 
             <div className="admin-toolbar">
               <div className="research-tabs" style={{ marginTop: 0 }}>
-                <button
-                  className={tab === "users" ? "active" : ""}
-                  onClick={() => setTab("users")}
-                  style={{ display: "inline-flex", alignItems: "center", gap: 7 }}
-                >
-                  <Users size={14} /> Users ({summary?.platform_stats?.total_users ?? summary?.users?.length ?? 0})
-                </button>
                 <button
                   className={tab === "feedback" ? "active" : ""}
                   onClick={() => setTab("feedback")}
@@ -441,13 +397,7 @@ export default function AdminInboxPage() {
                   <input
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    placeholder={
-                      tab === "users"
-                        ? "Search name or email…"
-                        : tab === "feedback"
-                          ? "Search feedback…"
-                          : "Search email or note…"
-                    }
+                    placeholder={tab === "feedback" ? "Search feedback…" : "Search email or note…"}
                   />
                 </div>
                 {tab === "feedback" && (
@@ -471,59 +421,7 @@ export default function AdminInboxPage() {
             </div>
 
             <AnimatePresence mode="wait">
-              {tab === "users" ? (
-                <motion.section
-                  key="users-tab"
-                  className="admin-table-card"
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -6 }}
-                  transition={{ duration: 0.22, ease: EASE_PREMIUM }}
-                >
-                  {filteredUsers.length === 0 ? (
-                    <div className="activity-empty" style={{ margin: 18 }}>
-                      No registered users match the current search.
-                    </div>
-                  ) : (
-                    <div className="admin-table-scroll">
-                      <table className="admin-table">
-                        <thead>
-                          <tr>
-                            <th>Name</th>
-                            <th>Email</th>
-                            <th>Status</th>
-                            <th>Usage</th>
-                            <th>Joined</th>
-                            <th>Last Active</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {filteredUsers.map((u) => (
-                            <tr key={u.id}>
-                              <td style={{ fontWeight: 600 }}>{u.display_name || "—"}</td>
-                              <td className="mono">{u.email}</td>
-                              <td>
-                                <span className={`sentiment-pill ${u.email_verified ? "positive" : "neutral"}`}>
-                                  {u.email_verified ? "Verified" : "Pending"}
-                                </span>
-                              </td>
-                              <td className="mono muted" style={{ whiteSpace: "nowrap" }}>
-                                {u.holdings_count}H • {u.watchlists_count}W • {u.alerts_count}A
-                              </td>
-                              <td className="mono muted" style={{ whiteSpace: "nowrap" }}>
-                                {new Date(u.created_at).toLocaleString()}
-                              </td>
-                              <td className="mono muted" style={{ whiteSpace: "nowrap" }}>
-                                {u.last_active_at ? new Date(u.last_active_at).toLocaleString() : "—"}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </motion.section>
-              ) : tab === "feedback" ? (
+              {tab === "feedback" ? (
                 <motion.section
                   key="feedback-tab"
                   className="admin-table-card"
