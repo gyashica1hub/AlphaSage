@@ -669,6 +669,69 @@ export default function Home() {
     }
   };
 
+  const handleUpdateHolding = async (
+    symbol: string,
+    payload: { name: string; sector: string; quantity: number; avg_buy_price: number }
+  ) => {
+    if (demoMode) {
+      setPortfolio((prev) => {
+        if (!prev) return prev;
+        const nextHoldings = prev.holdings.map((h) => {
+          if (h.symbol !== symbol) return h;
+          const invested = payload.quantity * payload.avg_buy_price;
+          const currentPrice = h.current_price ?? payload.avg_buy_price;
+          const currentVal = payload.quantity * currentPrice;
+          const pnl = currentVal - invested;
+          const pnlPct = invested ? (pnl / invested) * 100 : 0;
+          return {
+            ...h,
+            name: payload.name,
+            sector: payload.sector,
+            quantity: payload.quantity,
+            avg_buy_price: payload.avg_buy_price,
+            invested_value: invested,
+            current_value: currentVal,
+            pnl,
+            pnl_pct: pnlPct,
+            return: `${pnlPct >= 0 ? "+" : ""}${pnlPct.toFixed(2)}%`,
+            tone: pnlPct < 0 ? ("negative" as const) : ("positive" as const),
+          };
+        });
+        const total = nextHoldings.reduce((s, h) => s + (h.current_value ?? 0), 0);
+        const totalInvested = nextHoldings.reduce((s, h) => s + (h.invested_value ?? 0), 0);
+        const totalPnl = total - totalInvested;
+        return {
+          ...prev,
+          holdings: nextHoldings.map((h) => ({
+            ...h,
+            weight: total > 0 ? `${(((h.current_value ?? 0) / total) * 100).toFixed(1)}%` : "—",
+          })),
+          summary: {
+            ...prev.summary,
+            total_value: total,
+            total_invested: totalInvested,
+            total_pnl: totalPnl,
+            return_pct: totalInvested ? (totalPnl / totalInvested) * 100 : null,
+          },
+        };
+      });
+      notify("success", `${symbol} updated locally in Demo Sandbox.`);
+      return;
+    }
+    try {
+      const data = await apiFetch<any>(`/portfolio/holdings/${encodeURIComponent(symbol)}`, {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      });
+      setPortfolio(normalizePortfolio(data));
+      loadRisk();
+      loadHistory(historyPeriod);
+      notify("success", `${symbol} updated.`);
+    } catch (err) {
+      notify("error", err instanceof Error ? err.message : "Unable to update holding.");
+    }
+  };
+
   // Optimistic removal with automatic rollback on API failure
   const handleRemoveHolding = async (symbol: string) => {
     const snapshot = portfolio;
@@ -1393,6 +1456,7 @@ export default function Home() {
                     loadHistory(historyPeriod);
                   }}
                   onAddHolding={handleAddHolding}
+                  onUpdateHolding={handleUpdateHolding}
                   onRemoveHolding={handleRemoveHolding}
                   onImportCsv={handleImportCsv}
                   onAddTransaction={handleAddTransaction}

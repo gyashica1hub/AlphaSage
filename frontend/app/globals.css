@@ -1140,7 +1140,7 @@ a {
 .table-head,
 .holding-row {
   display: grid;
-  grid-template-columns: 2.3fr 1fr 1.15fr 0.95fr 1.25fr 34px;
+  grid-template-columns: 2.3fr 1fr 1.15fr 0.95fr 1.25fr 64px;
   align-items: center;
   gap: 14px;
   padding: 13px 20px;
@@ -1243,6 +1243,19 @@ a {
   display: grid;
   place-items: center;
   transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+.holding-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.row-edit:hover {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: rgba(88, 185, 255, 0.35);
 }
 
 .row-menu:hover {
@@ -3371,7 +3384,7 @@ textarea:focus {
     display: none;
   }
   .holding-row {
-    grid-template-columns: 1.5fr 1fr 0.8fr 30px;
+    grid-template-columns: 1.5fr 1fr 0.8fr 58px;
     gap: 8px;
     padding: 13px 14px;
   }

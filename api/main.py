@@ -56,7 +56,7 @@ from src.forecast_baseline import baseline_forecast
 from src.analytics_baseline import walk_forward_sma_backtest
 from src.research_retrieval import citations_are_valid, rank_documents
 from src.agent_analysis import run_supervisor
-from src.portfolio_manager import add_stock, load_portfolio_raw, remove_stock
+from src.portfolio_manager import add_stock, load_portfolio_raw, remove_stock, update_stock
 from src.market_data import MarketDataService
 from src.market_cache import MarketCache
 from src.alert_service import evaluate_alerts
@@ -119,6 +119,13 @@ class HoldingCreate(BaseModel):
     avg_buy_price: float = Field(gt=0)
     buy_date: str | None = None
     sector: str = Field(default="Other", max_length=80)
+
+
+class HoldingUpdate(BaseModel):
+    name: str | None = Field(default=None, max_length=120)
+    quantity: float = Field(gt=0)
+    avg_buy_price: float = Field(gt=0)
+    sector: str | None = Field(default=None, max_length=80)
 
 
 class HoldingsImport(BaseModel):
@@ -494,12 +501,13 @@ def _portfolio_response(user_id: str = "demo-user") -> dict:
     raw = load_portfolio_raw(user_id)
     enriched = get_portfolio_with_live_prices(raw["holdings"])
     best, worst = performers(enriched)
-    invested = sum(item["invested_value"] for item in enriched)
-    current_values = [item["current_value"] for item in enriched if item["current_value"] is not None]
-    current = sum(current_values) if current_values else None
-    pnl = current - invested if current is not None else None
-    unavailable_count = sum(item["price_status"] == "unavailable" for item in enriched)
-    available_count = len(enriched) - unavailable_count
+    invested = round(sum(item["invested_value"] for item in enriched), 2)
+    priced_items = [item for item in enriched if item["current_value"] is not None]
+    current = round(sum(item["current_value"] for item in priced_items), 2) if priced_items else None
+    priced_invested = round(sum(item["invested_value"] for item in priced_items), 2)
+    pnl = round(current - priced_invested, 2) if current is not None else None
+    unavailable_count = len(enriched) - len(priced_items)
+    available_count = len(priced_items)
     data_status = "unavailable" if not available_count and enriched else "partial" if unavailable_count else "available"
     return {
         "portfolio_id": raw["portfolio_id"],
@@ -508,7 +516,7 @@ def _portfolio_response(user_id: str = "demo-user") -> dict:
             "total_value": current,
             "total_invested": invested,
             "total_pnl": pnl,
-            "return_pct": (pnl / invested * 100) if pnl is not None and invested else None,
+            "return_pct": (pnl / priced_invested * 100) if pnl is not None and priced_invested else None,
             "holdings_count": len(enriched),
             "best_performer": best,
             "worst_performer": worst,
@@ -1055,7 +1063,7 @@ def create_transaction(transaction: TransactionCreate, user: User = Depends(requ
         if transaction.side == "BUY":
             if position:
                 total_quantity = position.quantity + transaction.quantity
-                position.average_buy_price = round(((position.quantity * position.average_buy_price) + (transaction.quantity * transaction.price)) / total_quantity, 2)
+                position.average_buy_price = round(((position.quantity * position.average_buy_price) + (transaction.quantity * transaction.price)) / total_quantity, 4)
                 position.quantity = total_quantity
                 position.updated_at = datetime.now(UTC)
             else:
@@ -1298,34 +1306,64 @@ def _indianapi_stock_data(symbol: str) -> dict | None:
         }
     except (requests.RequestException, ValueError, TypeError):
         return None
+def _stock_search_rank(item: dict, normalized: str) -> tuple[int, int, str]:
+    bare_query = normalized.removesuffix(".ns").removesuffix(".bo").strip()
+    symbol = item["symbol"].lower()
+    bare_symbol = symbol.removesuffix(".ns").removesuffix(".bo")
+    name = item["name"].lower()
+    is_nifty100 = 0 if item.get("exchange") == "NIFTY 100" else 1
+    if symbol == normalized or bare_symbol == bare_query:
+        tier = 0
+    elif bare_symbol.startswith(bare_query) or symbol.startswith(normalized):
+        tier = 1
+    elif name.startswith(normalized):
+        tier = 2
+    elif re.search(rf"\b{re.escape(bare_query)}", name):
+        tier = 3
+    else:
+        tier = 4
+    return (tier, is_nifty100, symbol)
+
+
 @app.get("/api/stocks/search")
 def search_stocks(q: str) -> dict:
     query = q.strip()
     normalized = query.lower()
+    bare_query = normalized.removesuffix(".ns").removesuffix(".bo").strip()
     if len(query) < 1:
         return {"results": []}
-    local_results = []
-    if normalized != "nse" and NIFTY100_UNIVERSE_FILE.exists():
+    show_all = normalized in {"nse", "nifty100", "nifty 100", "top100", "top 100"}
+    by_symbol: dict[str, dict] = {}
+    if NIFTY100_UNIVERSE_FILE.exists():
         with NIFTY100_UNIVERSE_FILE.open(newline="", encoding="utf-8-sig") as file:
             for row in csv.DictReader(file):
                 symbol = (row.get("Symbol") or "").strip()
                 name = (row.get("Company Name") or "").strip()
                 industry = (row.get("Industry") or "Other").strip()
-                show_all = normalized in {"nse", "nifty100", "nifty 100", "top100", "top 100"}
-                if symbol and name and (show_all or normalized in symbol.lower() or normalized in name.lower()):
-                    local_results.append({"symbol": f"{symbol}.NS", "name": name, "sector": industry, "exchange": "NIFTY 100"})
-        if local_results:
-            return {"results": local_results[:100]}
+                if not symbol or not name:
+                    continue
+                full_symbol = f"{symbol}.NS"
+                if show_all or bare_query in symbol.lower() or normalized in full_symbol.lower() or normalized in name.lower():
+                    by_symbol[full_symbol] = {"symbol": full_symbol, "name": name, "sector": industry, "exchange": "NIFTY 100"}
     if NSE_UNIVERSE_FILE.exists():
         with NSE_UNIVERSE_FILE.open(newline="", encoding="utf-8-sig") as file:
             for row in csv.DictReader(file):
                 symbol = (row.get("SYMBOL") or "").strip()
                 name = (row.get("NAME OF COMPANY") or "").strip()
-                if symbol and name and (normalized == "nse" or normalized in symbol.lower() or normalized in name.lower()):
-                    local_results.append({"symbol": f"{symbol}.NS", "name": name, "sector": "Other", "exchange": "NSE"})
-                    if normalized != "nse" and len(local_results) >= 25:
-                        break
-    if local_results:
+                if not symbol or not name:
+                    continue
+                full_symbol = f"{symbol}.NS"
+                if full_symbol in by_symbol:
+                    continue
+                if normalized == "nse" or bare_query in symbol.lower() or normalized in full_symbol.lower() or normalized in name.lower():
+                    by_symbol[full_symbol] = {"symbol": full_symbol, "name": name, "sector": "Other", "exchange": "NSE"}
+    if by_symbol:
+        local_results = list(by_symbol.values())
+        if not show_all:
+            local_results.sort(key=lambda item: _stock_search_rank(item, normalized))
+            return {"results": local_results[:50]}
+        if normalized in {"nifty100", "nifty 100", "top100", "top 100"}:
+            return {"results": [item for item in local_results if item["exchange"] == "NIFTY 100"][:100]}
         return {"results": local_results[:5000]}
     finnhub_results = _finnhub_search(query)
     if finnhub_results:
@@ -1457,6 +1495,22 @@ def import_holdings(payload: HoldingsImport, user: User = Depends(require_user))
                 executed_at=datetime.fromisoformat(holding.buy_date) if holding.buy_date else datetime.now(UTC),
             ))
         session.commit()
+    return _portfolio_response(user.id)
+
+
+@app.put("/api/portfolio/holdings/{symbol}")
+def update_holding(symbol: str, holding: HoldingUpdate, user: User = Depends(require_user)) -> dict:
+    normalized = symbol.upper().strip()
+    updated = update_stock(
+        normalized,
+        name=holding.name,
+        quantity=holding.quantity,
+        avg_buy_price=holding.avg_buy_price,
+        sector=holding.sector,
+        user_id=user.id,
+    )
+    if not updated:
+        raise HTTPException(status_code=404, detail="Holding not found")
     return _portfolio_response(user.id)
 
 

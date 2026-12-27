@@ -1,7 +1,7 @@
 "use client";
 
 import { ChangeEvent, useMemo, useState } from "react";
-import { Download, LineChart, Plus, RefreshCw, ShieldCheck, Sparkles, Trash2, Upload, X } from "lucide-react";
+import { Download, LineChart, Pencil, Plus, RefreshCw, ShieldCheck, Sparkles, Trash2, Upload, X } from "lucide-react";
 import type {
   Holding,
   NavKey,
@@ -48,6 +48,7 @@ export function PortfolioView({
   onHistoryPeriodChange,
   onRefresh,
   onAddHolding,
+  onUpdateHolding,
   onRemoveHolding,
   onImportCsv,
   onAddTransaction,
@@ -77,6 +78,7 @@ export function PortfolioView({
   onHistoryPeriodChange: (period: string) => void;
   onRefresh: () => void;
   onAddHolding: (payload: { symbol: string; name: string; sector: string; quantity: number; avg_buy_price: number }) => Promise<void>;
+  onUpdateHolding: (symbol: string, payload: { name: string; sector: string; quantity: number; avg_buy_price: number }) => Promise<void>;
   onRemoveHolding: (symbol: string) => void;
   onImportCsv: (holdings: { symbol: string; name: string; sector: string; quantity: number; avg_buy_price: number; buy_date: string }[]) => void;
   onAddTransaction: (payload: { symbol: string; side: "BUY" | "SELL"; quantity: number; price: number; executed_at: string }) => Promise<void>;
@@ -93,12 +95,20 @@ export function PortfolioView({
   const [sectorFilter, setSectorFilter] = useState("All sectors");
   const [showAdd, setShowAdd] = useState(false);
   const [savingHolding, setSavingHolding] = useState(false);
+  const [editingHolding, setEditingHolding] = useState<Holding | null>(null);
+  const [editForm, setEditForm] = useState({
+    name: "",
+    sector: "Other",
+    quantity: "",
+    avg_buy_price: "",
+  });
+  const [savingEdit, setSavingEdit] = useState(false);
   const [newHolding, setNewHolding] = useState({
     symbol: "",
     name: "",
     sector: "Technology",
     quantity: "1",
-    avg_buy_price: "100",
+    avg_buy_price: "",
   });
   const [txForm, setTxForm] = useState({
     symbol: "",
@@ -162,11 +172,49 @@ export function PortfolioView({
         avg_buy_price: avgBuyPrice,
       });
       setShowAdd(false);
-      setNewHolding({ symbol: "", name: "", sector: "Technology", quantity: "1", avg_buy_price: "100" });
+      setNewHolding({ symbol: "", name: "", sector: "Technology", quantity: "1", avg_buy_price: "" });
     } finally {
       setSavingHolding(false);
     }
   };
+
+  const openEditHolding = (holding: Holding) => {
+    setEditingHolding(holding);
+    setEditForm({
+      name: holding.name,
+      sector: holding.sector || "Other",
+      quantity: String(holding.quantity ?? 1),
+      avg_buy_price: String(holding.avg_buy_price ?? ""),
+    });
+  };
+
+  const submitEditHolding = async () => {
+    if (!editingHolding) return;
+    const quantity = Number(editForm.quantity);
+    const avgBuyPrice = Number(editForm.avg_buy_price);
+    if (quantity <= 0 || avgBuyPrice <= 0) {
+      onNotify("error", "Enter a valid quantity and average buy price.");
+      return;
+    }
+    setSavingEdit(true);
+    try {
+      await onUpdateHolding(editingHolding.symbol, {
+        name: editForm.name.trim() || editingHolding.name,
+        sector: editForm.sector,
+        quantity,
+        avg_buy_price: avgBuyPrice,
+      });
+      setEditingHolding(null);
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const existingMatch = useMemo(() => {
+    const sym = newHolding.symbol.trim().toUpperCase();
+    if (!sym) return null;
+    return holdings.find((h) => h.symbol.toUpperCase() === sym) || null;
+  }, [holdings, newHolding.symbol]);
 
   const selectStockOption = (stock: StockOption) => {
     setNewHolding((prev) => ({
@@ -305,7 +353,7 @@ export function PortfolioView({
                 <AnimatedCounter value={summary?.total_value} formatter={(n) => formatMoney(n, currency)} />
               </strong>
             )}
-            <small>Invested: {formatMoney(summary?.total_invested, currency)}</small>
+            <small>Invested: {formatMoney(summary?.total_invested, currency, 2)}</small>
           </SpotlightCard>
         </StaggerItem>
         <StaggerItem>
@@ -517,6 +565,8 @@ export function PortfolioView({
                     <strong>{holding.name}</strong>
                     <small>
                       {holding.symbol} · {holding.quantity ?? 1} sh
+                      {holding.avg_buy_price != null ? ` @ ${formatMoney(holding.avg_buy_price, currency, 2)}` : ""}
+                      {holding.invested_value != null ? ` · Inv ${formatMoney(holding.invested_value, currency, 2)}` : ""}
                     </small>
                   </div>
                 </div>
@@ -529,17 +579,30 @@ export function PortfolioView({
                     <em style={{ width: holding.weight === "—" ? "0%" : holding.weight }} />
                   </i>
                 </div>
-                <button
-                  className="row-menu"
-                  title={`Remove ${holding.name}`}
-                  aria-label={`Remove ${holding.name}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onRemoveHolding(holding.symbol);
-                  }}
-                >
-                  <Trash2 size={14} />
-                </button>
+                <div className="holding-actions">
+                  <button
+                    className="row-menu row-edit"
+                    title={`Edit ${holding.name}`}
+                    aria-label={`Edit ${holding.name}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      openEditHolding(holding);
+                    }}
+                  >
+                    <Pencil size={13} />
+                  </button>
+                  <button
+                    className="row-menu"
+                    title={`Remove ${holding.name}`}
+                    aria-label={`Remove ${holding.name}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onRemoveHolding(holding.symbol);
+                    }}
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
               </div>
             ))
           )}
@@ -743,11 +806,38 @@ export function PortfolioView({
           <StockSearchField
             label="Symbol"
             value={newHolding.symbol}
-            placeholder="e.g. RELIANCE.NS or AAPL"
+            placeholder="e.g. RELIANCE.NS, VISL or AAPL"
             onChange={(value) => setNewHolding({ ...newHolding, symbol: value })}
             onSelect={selectStockOption}
             onCustom={(val) => setNewHolding({ ...newHolding, symbol: val.toUpperCase(), name: newHolding.name || val.toUpperCase() })}
           />
+          {existingMatch && (
+            <div
+              style={{
+                padding: "9px 12px",
+                borderRadius: 10,
+                background: "rgba(251, 191, 36, 0.1)",
+                border: "1px solid rgba(251, 191, 36, 0.35)",
+                color: "var(--warning, #fbbf24)",
+                fontSize: 12.5,
+                lineHeight: 1.45,
+              }}
+            >
+              You already hold <strong>{existingMatch.quantity ?? 1} sh</strong> of <strong>{existingMatch.symbol}</strong> at{" "}
+              <strong>{formatMoney(existingMatch.avg_buy_price, currency, 2)}</strong>. Adding here will <strong>combine quantities</strong> (weighted average) — use the{" "}
+              <button
+                type="button"
+                style={{ background: "none", border: "none", color: "inherit", textDecoration: "underline", cursor: "pointer", padding: 0, fontWeight: 600 }}
+                onClick={() => {
+                  setShowAdd(false);
+                  openEditHolding(existingMatch);
+                }}
+              >
+                Edit button
+              </button>{" "}
+              to replace it instead.
+            </div>
+          )}
           <label>
             Company name
             <input
@@ -773,6 +863,7 @@ export function PortfolioView({
                 type="number"
                 min="0.01"
                 step="0.01"
+                placeholder="e.g. 20.75"
                 value={newHolding.avg_buy_price}
                 onChange={(e) => setNewHolding({ ...newHolding, avg_buy_price: e.target.value })}
               />
@@ -801,6 +892,77 @@ export function PortfolioView({
           </button>
           <button className="primary" onClick={submitHolding} disabled={savingHolding}>
             {savingHolding ? "Adding…" : "Add to portfolio"}
+          </button>
+        </div>
+      </ModalShell>
+
+      <ModalShell open={Boolean(editingHolding)} onClose={() => setEditingHolding(null)}>
+        <div className="modal-header">
+          <div>
+            <div className="kicker">Update Position</div>
+            <h2>Edit {editingHolding?.symbol}</h2>
+          </div>
+          <button className="icon-button" onClick={() => setEditingHolding(null)} aria-label="Close">
+            <X size={16} />
+          </button>
+        </div>
+        <p className="modal-copy">
+          Replaces your exact quantity and average buy price (matches your broker app directly without summing).
+        </p>
+        <div style={{ display: "grid", gap: 12, marginTop: 14 }}>
+          <label>
+            Company name
+            <input
+              value={editForm.name}
+              onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
+              placeholder="Company name"
+            />
+          </label>
+          <div className="form-row" style={{ marginTop: 0 }}>
+            <label>
+              Quantity
+              <input
+                type="number"
+                min="0.0001"
+                step="0.01"
+                value={editForm.quantity}
+                onChange={(e) => setEditForm({ ...editForm, quantity: e.target.value })}
+              />
+            </label>
+            <label>
+              Avg. buy price
+              <input
+                type="number"
+                min="0.0001"
+                step="0.01"
+                value={editForm.avg_buy_price}
+                onChange={(e) => setEditForm({ ...editForm, avg_buy_price: e.target.value })}
+              />
+            </label>
+          </div>
+          <label>
+            Sector
+            <select
+              value={editForm.sector}
+              onChange={(e) => setEditForm({ ...editForm, sector: e.target.value })}
+            >
+              <option>Technology</option>
+              <option>Financials</option>
+              <option>Energy</option>
+              <option>Healthcare</option>
+              <option>Industrials</option>
+              <option>Consumer</option>
+              <option>Communication</option>
+              <option>Other</option>
+            </select>
+          </label>
+        </div>
+        <div className="modal-actions">
+          <button className="secondary" onClick={() => setEditingHolding(null)}>
+            Cancel
+          </button>
+          <button className="primary" onClick={submitEditHolding} disabled={savingEdit}>
+            {savingEdit ? "Saving…" : "Save changes"}
           </button>
         </div>
       </ModalShell>

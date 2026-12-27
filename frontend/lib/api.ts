@@ -88,18 +88,66 @@ export function uniqueStocks(stocks: StockOption[]): StockOption[] {
   return Array.from(new Map(stocks.map((stock) => [`${stock.symbol}|${stock.name}`, stock])).values());
 }
 
+function parseCsvRow(line: string): string[] {
+  const result: string[] = [];
+  let current = "";
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const char = line[i];
+    if (char === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        current += '"';
+        i += 1;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (char === "," && !inQuotes) {
+      result.push(current.trim());
+      current = "";
+    } else {
+      current += char;
+    }
+  }
+  result.push(current.trim());
+  return result;
+}
+
+function stockRank(stock: StockOption, normalized: string): [number, string] {
+  const bareQuery = normalized.replace(/\.(ns|bo)$/i, "").trim();
+  const sym = stock.symbol.toLowerCase();
+  const bareSym = sym.replace(/\.(ns|bo)$/i, "");
+  const name = stock.name.toLowerCase();
+  if (sym === normalized || bareSym === bareQuery) return [0, sym];
+  if (bareSym.startsWith(bareQuery) || sym.startsWith(normalized)) return [1, sym];
+  if (name.startsWith(normalized)) return [2, sym];
+  return [3, sym];
+}
+
 export async function searchLocalUniverse(query: string): Promise<StockOption[]> {
   try {
     const response = await fetch("/equity_universe.csv");
     if (!response.ok) return [];
     const rows = (await response.text()).split(/\r?\n/).slice(1).filter(Boolean);
     const normalized = query.trim().toLowerCase();
+    const bareQuery = normalized.replace(/\.(ns|bo)$/i, "").trim();
     const showAll = normalized === "nse" || !normalized;
-    return rows
-      .map((line) => line.split(","))
+    const matches = rows
+      .map((line) => parseCsvRow(line))
+      .filter(([symbol, name]) => Boolean(symbol && name))
       .map(([symbol, name]) => ({ symbol: `${symbol}.NS`, name, sector: "Other", exchange: "NSE" }))
-      .filter((stock) => showAll || `${stock.symbol} ${stock.name}`.toLowerCase().includes(normalized))
-      .slice(0, 60);
+      .filter((stock) => {
+        if (showAll) return true;
+        const lowerSym = stock.symbol.toLowerCase();
+        return lowerSym.includes(bareQuery) || lowerSym.includes(normalized) || stock.name.toLowerCase().includes(normalized);
+      });
+    if (!showAll) {
+      matches.sort((a, b) => {
+        const [rankA, symA] = stockRank(a, normalized);
+        const [rankB, symB] = stockRank(b, normalized);
+        return rankA !== rankB ? rankA - rankB : symA.localeCompare(symB);
+      });
+    }
+    return matches.slice(0, 50);
   } catch {
     return [];
   }

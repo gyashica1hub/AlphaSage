@@ -150,7 +150,7 @@ def add_stock(
                 """UPDATE portfolio_positions
                    SET quantity = ?, average_buy_price = ?, updated_at = ?
                    WHERE portfolio_id = ? AND symbol = ?""",
-                (new_quantity, round(new_average, 2), now, portfolio_id, symbol),
+                (new_quantity, round(new_average, 4), now, portfolio_id, symbol),
             )
         else:
             connection.execute(
@@ -171,6 +171,44 @@ def add_stock(
                 ),
             )
 
+    return True
+
+
+def update_stock(
+    symbol: str,
+    name: str | None = None,
+    quantity: float | None = None,
+    avg_buy_price: float | None = None,
+    sector: str | None = None,
+    user_id: str = DEMO_USER_ID,
+) -> bool:
+    """Replace an existing position's exact values instead of summing them."""
+    portfolio_id = _ensure_demo_portfolio(user_id)
+    normalized = symbol.upper().strip()
+    now = _now()
+    with get_connection() as connection:
+        existing = connection.execute(
+            """SELECT name, quantity, average_buy_price, sector
+               FROM portfolio_positions
+               WHERE portfolio_id = ? AND symbol = ?""",
+            (portfolio_id, normalized),
+        ).fetchone()
+        if not existing:
+            return False
+        connection.execute(
+            """UPDATE portfolio_positions
+               SET name = ?, quantity = ?, average_buy_price = ?, sector = ?, updated_at = ?
+               WHERE portfolio_id = ? AND symbol = ?""",
+            (
+                (name.strip() if name and name.strip() else existing["name"]),
+                quantity if quantity is not None else existing["quantity"],
+                round(avg_buy_price, 4) if avg_buy_price is not None else existing["average_buy_price"],
+                (sector.strip() if sector and sector.strip() else existing["sector"]),
+                now,
+                portfolio_id,
+                normalized,
+            ),
+        )
     return True
 
 
