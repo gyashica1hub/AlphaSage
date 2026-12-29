@@ -156,19 +156,19 @@ export function GuidedTour({
   let arrowSide: "left" | "top" | "none" = "none";
 
   if (targetRect && vw >= 720) {
-    const pad = 18;
+    const pad = 22;
     const rightSpace = vw - (targetRect.left + targetRect.width);
-    if (rightSpace >= cardWidth + pad + 20 && targetRect.height > 120) {
-      cardLeft = targetRect.left + targetRect.width + pad + 18;
+    if (rightSpace >= cardWidth + pad + 42 && targetRect.height > 120) {
+      cardLeft = targetRect.left + targetRect.width + pad + 38;
       cardTop = Math.min(vh - 270, Math.max(24, targetRect.top + 80));
       arrowSide = "left";
-    } else if (rightSpace >= cardWidth + pad + 12 && targetRect.top > 120) {
-      cardLeft = targetRect.left + targetRect.width + pad + 12;
+    } else if (rightSpace >= cardWidth + pad + 36 && targetRect.top > 120) {
+      cardLeft = targetRect.left + targetRect.width + pad + 34;
       cardTop = Math.min(vh - 270, Math.max(24, targetRect.top - 12));
       arrowSide = "left";
     } else {
       cardLeft = Math.min(vw - cardWidth - 16, Math.max(16, targetRect.left + targetRect.width / 2 - cardWidth / 2));
-      cardTop = Math.min(vh - 270, targetRect.top + targetRect.height + pad + 18);
+      cardTop = Math.min(vh - 270, targetRect.top + targetRect.height + pad + 34);
       arrowSide = "top";
     }
   }
@@ -176,7 +176,7 @@ export function GuidedTour({
   return (
     <AnimatePresence>
       <motion.div
-        className="tour-overlay"
+        className={`tour-overlay${targetRect ? "" : " no-target"}`}
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
@@ -212,51 +212,39 @@ export function GuidedTour({
           aria-label="AlphaSage guided tour"
         >
           {arrowSide === "left" && (
-            <svg className="tour-doodle-arrow left" viewBox="0 0 46 34" fill="none" aria-hidden="true">
+            <svg className="tour-doodle-arrow left" viewBox="0 0 64 42" fill="none" aria-hidden="true">
               <path
-                d="M44 26 C 30 30, 18 10, 4 14"
-                stroke="url(#tourArrowGradL)"
-                strokeWidth="2.8"
-                strokeLinecap="round"
-                strokeDasharray="5 4"
-              />
-              <path
-                d="M11 7 L3 14 L12 20"
-                stroke="#36e59c"
-                strokeWidth="2.8"
+                d="M62 28 C 48 34, 30 34, 30 20 C 30 11, 41 11, 40 20 C 39 29, 20 26, 5 18"
+                stroke="#ffffff"
+                strokeWidth="1.45"
                 strokeLinecap="round"
                 strokeLinejoin="round"
               />
-              <defs>
-                <linearGradient id="tourArrowGradL" x1="44" y1="26" x2="4" y2="14" gradientUnits="userSpaceOnUse">
-                  <stop stopColor="#58b9ff" />
-                  <stop offset="1" stopColor="#36e59c" />
-                </linearGradient>
-              </defs>
+              <path
+                d="M12 13 L4 18 L10 25"
+                stroke="#ffffff"
+                strokeWidth="1.45"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
             </svg>
           )}
           {arrowSide === "top" && (
-            <svg className="tour-doodle-arrow top" viewBox="0 0 38 42" fill="none" aria-hidden="true">
+            <svg className="tour-doodle-arrow top" viewBox="0 0 46 58" fill="none" aria-hidden="true">
               <path
-                d="M24 40 C 30 24, 14 18, 18 4"
-                stroke="url(#tourArrowGradT)"
-                strokeWidth="2.8"
-                strokeLinecap="round"
-                strokeDasharray="5 4"
-              />
-              <path
-                d="M11 11 L18 3 L25 11"
-                stroke="#36e59c"
-                strokeWidth="2.8"
+                d="M32 56 C 36 42, 34 26, 21 26 C 12 26, 13 36, 22 35 C 31 34, 27 16, 20 5"
+                stroke="#ffffff"
+                strokeWidth="1.45"
                 strokeLinecap="round"
                 strokeLinejoin="round"
               />
-              <defs>
-                <linearGradient id="tourArrowGradT" x1="24" y1="40" x2="18" y2="4" gradientUnits="userSpaceOnUse">
-                  <stop stopColor="#58b9ff" />
-                  <stop offset="1" stopColor="#36e59c" />
-                </linearGradient>
-              </defs>
+              <path
+                d="M13 12 L20 4 L27 12"
+                stroke="#ffffff"
+                strokeWidth="1.45"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
             </svg>
           )}
 
