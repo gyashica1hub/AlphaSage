@@ -60,12 +60,12 @@ import {
 import {
   AuroraBackdrop,
   EASE_PREMIUM,
-  LoadingScreen,
   ToastStack,
 } from "../components/ui/MotionPrimitives";
 import { CommandPalette } from "../components/ui/CommandPalette";
 import { GuidedTour } from "../components/ui/GuidedTour";
 import { AlphaSageLogo } from "../components/ui/AlphaSageLogo";
+import { AlphaSageSplash } from "../components/ui/AlphaSageSplash";
 import { FeedbackModal, WaitlistModal } from "../components/ui/FeedbackAndWaitlistModals";
 import { AuthShowcase } from "../components/auth/AuthShowcase";
 import { StockPreviewDrawer } from "../components/ui/StockPreviewDrawer";
@@ -111,6 +111,8 @@ export default function Home() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [tourOpen, setTourOpen] = useState(false);
+  const [splashMinDone, setSplashMinDone] = useState(false);
+  const [splashDismissed, setSplashDismissed] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [waitlistOpen, setWaitlistOpen] = useState(false);
   const [waitlistDismissed, setWaitlistDismissed] = useState(false);
@@ -175,15 +177,21 @@ export default function Home() {
     }, 3600);
   }, []);
 
+  // Run the 3D AlphaSage arrow-launch intro cleanly on initial page load (~1.85s)
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSplashMinDone(true), 1850);
+    return () => window.clearTimeout(timer);
+  }, []);
+
   // Auto-open the guided onboarding tour once for newly signed-in users
   useEffect(() => {
-    if (!authChecked || !authUser || demoMode) return;
+    if (!authChecked || !authUser || demoMode || (!splashDismissed && !splashMinDone)) return;
     const key = `alphasage.tour.done.${authUser.id}`;
     if (!localStorage.getItem(key)) {
-      const timer = window.setTimeout(() => setTourOpen(true), 650);
+      const timer = window.setTimeout(() => setTourOpen(true), 700);
       return () => window.clearTimeout(timer);
     }
-  }, [authChecked, authUser, demoMode]);
+  }, [authChecked, authUser, demoMode, splashDismissed, splashMinDone]);
 
   // Hydrate saved display preferences
   useEffect(() => {
@@ -1096,10 +1104,12 @@ export default function Home() {
     setPortfolioError(null);
   };
 
+  const showSplash = !splashDismissed && (!authChecked || !splashMinDone);
+
   if (!authChecked) {
     return (
       <MotionConfig reducedMotion="user">
-        <LoadingScreen />
+        <AlphaSageSplash visible={true} onDone={() => setSplashDismissed(true)} />
       </MotionConfig>
     );
   }
@@ -1107,6 +1117,7 @@ export default function Home() {
   if (!authUser) {
     return (
       <MotionConfig reducedMotion="user">
+        <AlphaSageSplash visible={showSplash} onDone={() => setSplashDismissed(true)} />
         <AuthShowcase
           mode={authMode}
           form={authForm}
@@ -1192,6 +1203,7 @@ export default function Home() {
 
   return (
     <MotionConfig reducedMotion="user">
+      <AlphaSageSplash visible={showSplash} onDone={() => setSplashDismissed(true)} />
       <AuroraBackdrop />
       <ToastStack toasts={toasts} />
 
