@@ -4687,113 +4687,32 @@ textarea:focus {
   z-index: 2000;
   display: grid;
   place-items: center;
-  background: radial-gradient(circle at 50% 44%, #0b162a 0%, #04070d 66%);
+  background: #04070d;
   overflow: hidden;
   cursor: pointer;
-}
-
-.as-splash-aura {
-  position: absolute;
-  width: min(560px, 92vw);
-  height: min(560px, 92vw);
-  border-radius: 50%;
-  background:
-    radial-gradient(circle at 38% 36%, rgba(88, 185, 255, 0.24), transparent 52%),
-    radial-gradient(circle at 64% 62%, rgba(124, 107, 255, 0.22), transparent 55%),
-    radial-gradient(circle at 60% 34%, rgba(54, 229, 156, 0.2), transparent 46%);
-  filter: blur(42px);
-  pointer-events: none;
-}
-
-.as-splash-grid {
-  position: absolute;
-  inset: 0;
-  background-image:
-    linear-gradient(rgba(120, 175, 230, 0.045) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(120, 175, 230, 0.045) 1px, transparent 1px);
-  background-size: 46px 46px;
-  mask-image: radial-gradient(circle at center, black 12%, transparent 68%);
-  pointer-events: none;
 }
 
 .as-splash-stage {
   position: relative;
   display: grid;
-  justify-items: center;
-  gap: 22px;
+  place-items: center;
   perspective: 1100px;
 }
 
-.as-splash-card {
+.as-splash-mark {
   position: relative;
-  width: clamp(138px, 24vw, 182px);
-  height: clamp(138px, 24vw, 182px);
+  width: clamp(230px, 38vw, 340px);
+  height: clamp(240px, 40vw, 355px);
   transform-style: preserve-3d;
-  border-radius: 26%;
   overflow: visible;
-}
-
-.as-splash-shadow {
-  position: absolute;
-  inset: 12% 8% -14% 8%;
-  border-radius: 50%;
-  background: radial-gradient(ellipse at center, rgba(88, 185, 255, 0.34), rgba(54, 229, 156, 0.14) 48%, transparent 74%);
-  filter: blur(22px);
-  transform: translateZ(-40px);
-  pointer-events: none;
-}
-
-.as-splash-shine-clip {
-  position: absolute;
-  inset: 5px;
-  border-radius: 24%;
-  overflow: hidden;
-  pointer-events: none;
-  z-index: 2;
-}
-
-.as-splash-shine {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(115deg, transparent 35%, rgba(255, 255, 255, 0.24) 50%, transparent 65%);
-  pointer-events: none;
-  mix-blend-mode: screen;
 }
 
 .as-splash-svg {
   width: 100%;
   height: 100%;
-  filter:
-    drop-shadow(0 24px 48px rgba(4, 7, 13, 0.72))
-    drop-shadow(0 0 28px rgba(88, 185, 255, 0.22));
-  transform: translateZ(16px);
+  overflow: visible;
 }
 
 .as-splash-arrow {
-  filter: drop-shadow(0 0 8px rgba(54, 229, 156, 0.75));
   transform-origin: 32px 32px;
-}
-
-.as-splash-wordmark {
-  display: grid;
-  justify-items: center;
-  gap: 4px;
-  text-align: center;
-}
-
-.as-splash-wordmark strong {
-  font-size: clamp(22px, 3.2vw, 28px);
-  font-weight: 800;
-  letter-spacing: -0.03em;
-  background: linear-gradient(90deg, #f8fafc 0%, #8cd0ff 55%, #6ff2bd 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-
-.as-splash-wordmark span {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  letter-spacing: 0.24em;
-  color: rgba(148, 163, 184, 0.85);
 }
