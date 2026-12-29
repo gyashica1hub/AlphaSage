@@ -195,6 +195,14 @@ export type ResearchResult = {
   excerpt: string;
 };
 
+export type SupervisorAudit = {
+  verdict: "SHIP" | "REPAIR" | "REJECT";
+  score: number;
+  latency_ms: number;
+  rubrics: { id: string; label: string; passed: boolean; detail: string }[];
+  trajectory: { step: number; actor: string; action: string; status: string; detail: string }[];
+};
+
 export type SupervisorAnalysis = {
   status: string;
   question: string;
@@ -202,6 +210,7 @@ export type SupervisorAnalysis = {
   warnings: string[];
   approval_required: boolean;
   checkpoint_id: string;
+  audit?: SupervisorAudit;
   outputs: {
     agent: string;
     status: string;

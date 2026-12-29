@@ -200,6 +200,7 @@ export function ResearchView({
   const [aiSymbol, setAiSymbol] = useState("");
   const [aiLoading, setAiLoading] = useState(false);
   const [aiResult, setAiResult] = useState<SupervisorAnalysis | null>(null);
+  const [showTrace, setShowTrace] = useState(false);
 
   // Notes
   const [notes, setNotes] = useState<ResearchNote[]>([]);
@@ -707,6 +708,55 @@ export function ResearchView({
                   <strong>Status: {aiResult.status}</strong>
                   <span>Evidence valid: {aiResult.evidence_valid ? "Yes" : "Needs sources"}</span>
                 </div>
+                {aiResult.audit && (
+                  <div className={`audit-card verdict-${aiResult.audit.verdict.toLowerCase()}`}>
+                    <div className="audit-card-head">
+                      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                        <span className={`verdict-badge ${aiResult.audit.verdict.toLowerCase()}`}>
+                          {aiResult.audit.verdict}
+                        </span>
+                        <strong style={{ fontSize: 12.5 }}>
+                          Verification Audit · Score {(aiResult.audit.score * 100).toFixed(0)}%
+                        </strong>
+                        <small className="muted" style={{ fontFamily: "var(--font-mono)" }}>
+                          {aiResult.audit.latency_ms.toFixed(1)} ms
+                        </small>
+                      </div>
+                      <button
+                        type="button"
+                        className="text-action"
+                        style={{ fontSize: 11.5 }}
+                        onClick={() => setShowTrace((v) => !v)}
+                      >
+                        {showTrace ? "Hide trajectory" : "View trajectory trace"}
+                      </button>
+                    </div>
+                    <div className="rubric-pills">
+                      {aiResult.audit.rubrics.map((r) => (
+                        <span
+                          key={r.id}
+                          className={`rubric-pill ${r.passed ? "pass" : "fail"}`}
+                          title={r.detail}
+                        >
+                          {r.passed ? "✓" : "✕"} {r.label}
+                        </span>
+                      ))}
+                    </div>
+                    {showTrace && (
+                      <div className="trajectory-list">
+                        {aiResult.audit.trajectory.map((t) => (
+                          <div className="trajectory-row" key={`${t.step}-${t.actor}-${t.action}`}>
+                            <code>#{t.step}</code>
+                            <strong>{t.actor}</strong>
+                            <span className="muted">{t.action}</span>
+                            <span className={`traj-status ${t.status}`}>{t.status}</span>
+                            <small className="muted">{t.detail}</small>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
                 <p className="muted" style={{ margin: 0, fontSize: 11.5 }}>
                   For educational &amp; portfolio research purposes only — not SEBI-registered investment advice.
                 </p>

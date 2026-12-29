@@ -35,6 +35,9 @@ jobs:
       - name: Run tests
         run: python -m pytest
 
+      - name: Run AI supervisor evaluation & anti-cheat gates
+        run: python -m evals.run_evals
+
       - name: Run linter checks
         run: ruff check .
 

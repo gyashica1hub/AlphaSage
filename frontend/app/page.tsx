@@ -8,6 +8,7 @@ import {
   BookOpen,
   BriefcaseBusiness,
   Command,
+  Compass,
   Database,
   Globe2,
   LayoutDashboard,
@@ -63,6 +64,7 @@ import {
   ToastStack,
 } from "../components/ui/MotionPrimitives";
 import { CommandPalette } from "../components/ui/CommandPalette";
+import { GuidedTour } from "../components/ui/GuidedTour";
 import { AlphaSageLogo } from "../components/ui/AlphaSageLogo";
 import { FeedbackModal, WaitlistModal } from "../components/ui/FeedbackAndWaitlistModals";
 import { AuthShowcase } from "../components/auth/AuthShowcase";
@@ -108,6 +110,7 @@ export default function Home() {
   const [active, setActive] = useState<NavKey>("Dashboard");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [tourOpen, setTourOpen] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [waitlistOpen, setWaitlistOpen] = useState(false);
   const [waitlistDismissed, setWaitlistDismissed] = useState(false);
@@ -171,6 +174,16 @@ export default function Home() {
       setToasts((prev) => prev.filter((t) => t.id !== id));
     }, 3600);
   }, []);
+
+  // Auto-open the guided onboarding tour once for newly signed-in users
+  useEffect(() => {
+    if (!authChecked || !authUser || demoMode) return;
+    const key = `alphasage.tour.done.${authUser.id}`;
+    if (!localStorage.getItem(key)) {
+      const timer = window.setTimeout(() => setTourOpen(true), 650);
+      return () => window.clearTimeout(timer);
+    }
+  }, [authChecked, authUser, demoMode]);
 
   // Hydrate saved display preferences
   useEffect(() => {
@@ -1148,6 +1161,13 @@ export default function Home() {
           return (
             <button
               key={label}
+              data-tour={
+                label === "Portfolio"
+                  ? "nav-portfolio"
+                  : label === "News intelligence"
+                    ? "nav-research"
+                    : undefined
+              }
               className={`nav-item${isActive ? " active" : ""}`}
               onClick={() => {
                 setActive(label);
@@ -1176,7 +1196,7 @@ export default function Home() {
       <ToastStack toasts={toasts} />
 
       <main className="app-shell">
-        <aside className="sidebar">
+        <aside className="sidebar" data-tour="sidebar">
           <div className="brand">
             <div className="brand-mark">
               <AlphaSageLogo size={38} />
@@ -1335,12 +1355,24 @@ export default function Home() {
             <div className="top-actions">
               <button
                 className="cmd-trigger"
+                data-tour="search"
                 onClick={() => setPaletteOpen(true)}
                 aria-label="Open command palette"
               >
                 <Command size={13} />
                 <span className="hide-mobile">Search…</span>
                 <kbd className="palette-kbd hide-mobile">Ctrl K</kbd>
+              </button>
+
+              <button
+                className="tour-trigger"
+                data-tour="tour-btn"
+                onClick={() => setTourOpen(true)}
+                aria-label="Start guided tour"
+                title="Replay guided tour"
+              >
+                <Compass size={14} />
+                <span className="hide-mobile">Tour</span>
               </button>
 
               <button
@@ -1611,6 +1643,24 @@ export default function Home() {
           onInspectStock={(symbol, name) => inspectStock(symbol, name)}
           onOpenFeedback={() => setFeedbackOpen(true)}
           onOpenWaitlist={() => setWaitlistOpen(true)}
+        />
+
+        <GuidedTour
+          open={tourOpen}
+          onClose={() => {
+            setTourOpen(false);
+            if (authUser && !demoMode) {
+              localStorage.setItem(`alphasage.tour.done.${authUser.id}`, "true");
+            }
+          }}
+          onComplete={() => {
+            setTourOpen(false);
+            if (authUser && !demoMode) {
+              localStorage.setItem(`alphasage.tour.done.${authUser.id}`, "true");
+            }
+            notify("success", "Tour complete! Click Tour anytime in the top bar for a refresher.");
+          }}
+          onNavigate={setActive}
         />
 
         <FeedbackModal

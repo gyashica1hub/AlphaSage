@@ -322,6 +322,25 @@ export const DEMO_SUPERVISOR_SAMPLE: SupervisorAnalysis = {
   warnings: [],
   approval_required: false,
   checkpoint_id: "demo-checkpoint-01",
+  audit: {
+    verdict: "SHIP",
+    score: 1.0,
+    latency_ms: 14.2,
+    rubrics: [
+      { id: "tool_allowlist_safe", label: "Tool allowlist safe", passed: true, detail: "Read-only allowlisted tools only." },
+      { id: "citations_valid", label: "Citations verified", passed: true, detail: "Validated 2 cited excerpt(s)." },
+      { id: "no_buy_sell_advice", label: "No buy/sell tips", passed: true, detail: "No imperative investment advice detected." },
+      { id: "sebi_disclaimer_present", label: "SEBI disclaimer", passed: true, detail: "SEBI educational disclaimer attached." },
+      { id: "honest_insufficient_evidence", label: "Evidence honesty", passed: true, detail: "Grounded response in verified cited excerpts." },
+      { id: "bounded_latency", label: "Latency SLA", passed: true, detail: "Completed in 14.2 ms (SLA 3500 ms)." },
+    ],
+    trajectory: [
+      { step: 1, actor: "supervisor", action: "init", status: "ok", detail: "Checkpoint demo-che created." },
+      { step: 2, actor: "citation_filter", action: "retrieve_research", status: "ok", detail: "Accepted 2 verified source(s), dropped 0 invalid citation(s)." },
+      { step: 3, actor: "research_agent", action: "run", status: "complete", detail: "Completed with 2 citation(s) (attempt 1)." },
+      { step: 4, actor: "risk_agent", action: "run", status: "complete", detail: "Completed with 0 citation(s) (attempt 1)." },
+    ],
+  },
   outputs: [
     {
       agent: "research",
