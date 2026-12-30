@@ -124,7 +124,8 @@ def test_admin_summary_fails_closed_and_enforces_roles(monkeypatch) -> None:
         body = adm_res.json()
         assert body["platform_stats"]["total_users"] >= 2
         assert body["platform_stats"]["verified_users"] >= 2
-        assert "users" not in body
+        assert isinstance(body["users"], list) and len(body["users"]) >= 2
+        assert all("password_hash" not in u for u in body["users"])
         assert client.get("/api/admin/validation-summary", headers={"X-Admin-Token": "test-admin-token"}).status_code == 200
     finally:
         with get_session() as session:

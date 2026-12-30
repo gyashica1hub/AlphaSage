@@ -899,6 +899,20 @@ def admin_validation_summary(
             "alerts_count": alerts_total,
             "research_docs_count": research_docs_total,
         },
+        "users": [
+            {
+                "id": u.id,
+                "display_name": u.display_name,
+                "email": u.email,
+                "email_verified": bool(u.email_verified),
+                "created_at": u.created_at.isoformat(),
+                "last_active_at": u.last_active_at.isoformat() if u.last_active_at else None,
+                "holdings_count": int(holdings_by_user.get(u.id, 0)),
+                "watchlists_count": int(watchlists_by_user.get(u.id, 0)),
+                "alerts_count": int(alerts_by_user.get(u.id, 0)),
+            }
+            for u in all_users[:200]
+        ],
         "waitlist_feature_breakdown": feature_breakdown,
         "recent_feedback": [
             {
