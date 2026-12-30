@@ -4695,24 +4695,36 @@ textarea:focus {
 .as-splash-stage {
   position: relative;
   display: grid;
-  place-items: center;
-  perspective: 1100px;
+  justify-items: center;
+  gap: 20px;
+  perspective: 900px;
 }
 
 .as-splash-mark {
-  position: relative;
-  width: clamp(230px, 38vw, 340px);
-  height: clamp(240px, 40vw, 355px);
-  transform-style: preserve-3d;
-  overflow: visible;
+  width: clamp(210px, 34vw, 290px);
+  height: clamp(210px, 34vw, 290px);
+  display: grid;
+  place-items: center;
 }
 
 .as-splash-svg {
   width: 100%;
   height: 100%;
-  overflow: visible;
+  display: block;
 }
 
-.as-splash-arrow {
-  transform-origin: 32px 32px;
+.as-splash-track {
+  width: 112px;
+  height: 2px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.16);
+  overflow: hidden;
+}
+
+.as-splash-track span {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-origin: left center;
+  background: linear-gradient(90deg, #58b9ff 0%, #7c6bff 52%, #36e59c 100%);
 }
